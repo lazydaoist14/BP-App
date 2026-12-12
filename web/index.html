@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1f4b">
+<title>BP Sync</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#070f26);--card:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1630,#e8ecf7);--mute:light-dark(#5b6684,#9aa6c6);--line:light-dark(#dfe4ef,#22315e);--band:#0b1f4b;--acc:#e0115f;--dia:#2f6fed;--ok:#1a8f5a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Red Hat Display",system-ui,sans-serif;margin:0}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+main{max-width:760px;margin:0 auto;padding:0 16px 48px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#fff;padding:20px 16px 76px}
+header .in{max-width:760px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header h1{font-size:28px;line-height:1.05}
+header select{background:#16306b;color:#fff;border:1px solid #2b4a90;border-radius:12px;min-height:44px;padding:0 10px}
+.hero{max-width:760px;margin:-60px auto 0;padding:0 16px}
+.hero .card{margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
+.big{font-size:52px;line-height:1.05;font-weight:700}
+.big small{font-size:22px;color:var(--mute);font-weight:500}
+.sub{color:var(--mute);font-size:14px}
+.pulse{text-align:end}
+.pulse .big{font-size:32px;color:var(--acc)}
+.flags span{display:inline-block;font-size:13px;padding:2px 8px;border-radius:99px;background:light-dark(#fde7ef,#3a1027);color:var(--acc);margin-top:6px;margin-inline-end:4px}
+</style>
+<header><div class="in"><h1>BP Sync</h1><select id="user" aria-label="User"><option value="1">User 1</option><option value="2">User 2</option></select></div></header>
+<div class="hero"><div class="card" id="latest"><div><div class="big">–<small> mmHg</small></div><div class="sub">No readings yet. Sync to pull them from your monitor.</div></div></div></div>
+
+<style>
+.actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.actions .pri{grid-column:1/-1;min-height:56px;font-size:18px}
+.status{margin-top:12px;font-size:14px;color:var(--mute)}
+.bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:8px;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.opt{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px}
+.opt input{width:20px;height:20px}
+</style>
+<main>
+<div class="card">
+  <div class="actions">
+    <button class="pri" id="sync">Sync readings</button>
+    <button id="pair">Pair (first time)</button>
+    <button id="help">How to</button>
+  </div>
+  <label class="opt"><input type="checkbox" id="clock"> Also set the monitor's clock to this phone's time</label>
+  <label class="opt"><input type="checkbox" id="all"> Show all nearby Bluetooth devices (if the monitor doesn't appear)</label>
+  <div class="bar" id="bar"><i></i></div>
+  <div class="status" id="status">Ready.</div>
+  <div id="howto" hidden class="sub" style="margin-top:12px">
+    <p><b>First time (pairing):</b> hold the Bluetooth button on the monitor until <b>-P-</b> blinks, then tap <b>Pair</b> and choose the device (usually “BLESmart_…”). Accept Android's pairing prompt if it appears. This replaces the Omron app's link, so Omron Connect will need re-pairing if you go back to it.</p>
+    <p><b>Every sync after that:</b> press the Bluetooth button briefly (the Bluetooth symbol blinks), then tap <b>Sync readings</b>. Reading all 200 memory slots takes about half a minute.</p>
+    <p>Readings stay in this browser on this phone. Export a CSV now and then as a backup.</p>
+  </div>
+</div>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.stats div{background:var(--bg);border-radius:12px;padding:10px}
+.stats b{display:block;font-family:"Red Hat Display";font-size:24px}
+.stats span{font-size:13px;color:var(--mute)}
+#chart{width:100%;height:220px;display:block;margin-top:12px}
+.legend{font-size:13px;color:var(--mute);display:flex;gap:14px;margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:4px}
+</style>
+<div class="card">
+  <h2 style="font-size:20px">Averages</h2>
+  <div class="stats" id="stats" style="margin-top:10px"></div>
+  <svg id="chart" role="img" aria-label="Blood pressure trend"></svg>
+  <div class="legend"><span><i style="background:var(--acc)"></i>Systolic</span><span><i style="background:var(--dia)"></i>Diastolic</span><span><i style="background:var(--mute)"></i>Pulse</span></div>
+</div>
+
+<style>
+.list{list-style:none;margin:10px 0 0;padding:0}
+.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.list .v{font-family:"Red Hat Display";font-weight:700;font-size:20px}
+.list .p{text-align:end;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+</style>
+<div class="card">
+  <h2 style="font-size:20px">Readings</h2>
+  <ul class="list" id="list"></ul>
+  <button id="more" hidden style="margin-top:10px;width:100%">Show more</button>
+</div>
+
+<div class="card">
+  <h2 style="font-size:20px">Data</h2>
+  <div class="row">
+    <button id="exp">Export CSV</button>
+    <label><button id="impBtn" type="button">Import CSV</button><input type="file" id="imp" accept=".csv,text/csv" hidden></label>
+    <button id="logBtn">Show log</button>
+    <button id="clear">Delete all</button>
+  </div>
+  <label class="opt" style="flex-wrap:wrap">Pairing key <input id="key" style="flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-family:monospace" spellcheck="false"></label>
+  <div class="sub">Default key matches the omblepy tool. Only change it before pairing.</div>
+  <pre id="log" hidden style="font-size:12px;max-height:260px;overflow:auto;background:var(--bg);padding:10px;border-radius:10px;white-space:pre-wrap"></pre>
+</div>
+<p class="sub" style="text-align:center">Protocol ported from the open-source omblepy project. Not a medical device app.</p>
+</main>
+
+<script>
+{
+const SVC='ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b';
+const RX=['49123040-aee8-11e1-a74d-0002a5d5c51b','4d0bf320-aee8-11e1-a0d9-0002a5d5c51b','5128ce60-aee8-11e1-b84b-0002a5d5c51b','560f1420-aee8-11e1-8184-0002a5d5c51b'];
+const TX=['db5b55e0-aee7-11e1-965e-0002a5d5c51b','e0b8a060-aee7-11e1-92f4-0002a5d5c51b','0ae12b00-aee8-11e1-a192-0002a5d5c51b','10e1ba60-aee8-11e1-89e5-0002a5d5c51b'];
+const UNLOCK='b305b680-aee7-11e1-a730-0002a5d5c51b';
+const DEFKEY='deadbeaf12341234deadbeaf12341234';
+// HEM-7361T layout
+const USER_START=[0x0098,0x06D8],PER_USER=100,REC=16,SET_R=0x10,SET_W=0x54,TIME=[0x2C,0x3C];
+
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let data=store.get('bp.records',{1:[],2:[]});
+let user=String(store.get('bp.user','1'));$('user').value=user;
+$('key').value=store.get('bp.key',DEFKEY);
+let shown=20;
+
+const hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join('');
+const unhex=s=>new Uint8Array(s.match(/../g).map(h=>parseInt(h,16)));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const logEl=$('log');
+function log(m){logEl.textContent+=new Date().toLocaleTimeString()+'  '+m+'\n';logEl.scrollTop=1e9}
+function status(m){$('status').textContent=m;log(m)}
+function progress(f){const b=$('bar');b.style.display=f==null?'none':'block';b.firstElementChild.style.width=((f||0)*100)+'%'}
+const xor=a=>a.reduce((x,b)=>x^b,0);
+
+/* ---------- BLE protocol ---------- */
+class Omron{
+  constructor(){this.buf=[null,null,null,null];this.waiter=null;this.unlockWaiter=null}
+  async connect(pairing){
+    const all=$('all')?.checked;
+    const opts=all?{optionalServices:[SVC],acceptAllDevices:true}:{optionalServices:[SVC],filters:[{namePrefix:'BLESmart'},{namePrefix:'BLEsmart'},{namePrefix:'HEM'},{namePrefix:'M7'},{services:[SVC]}]};
+    status(pairing?'Pick your monitor (it should show -P-)…':'Pick your monitor…');
+    this.dev=await navigator.bluetooth.requestDevice(opts);
+    this.dev.addEventListener('gattserverdisconnected',()=>log('disconnected'));
+    status('Connecting to '+(this.dev.name||'monitor')+'…');
+    let err;
+    for(let i=0;i<3;i++){try{this.gatt=await this.dev.gatt.connect();break}catch(e){err=e;log('connect retry: '+e.message);await sleep(800)}}
+    if(!this.gatt?.connected)throw err||new Error('Could not connect');
+    const svc=await this.retry(()=>this.gatt.getPrimaryService(SVC),'service');
+    this.rx=await Promise.all(RX.map(u=>svc.getCharacteristic(u)));
+    this.tx=await Promise.all(TX.map(u=>svc.getCharacteristic(u)));
+    this.unlock=await svc.getCharacteristic(UNLOCK);
+    this.rx.forEach((c,i)=>c.addEventListener('characteristicvaluechanged',e=>this.onRx(i,new Uint8Array(e.target.value.buffer))));
+    this.unlock.addEventListener('characteristicvaluechanged',e=>{const v=new Uint8Array(e.target.value.buffer);log('unlock < '+hex(v));const w=this.unlockWaiter;this.unlockWaiter=null;w&&w(v)});
+  }
+  async retry(fn,what,n=6){let e;for(let i=0;i<n;i++){try{return await fn()}catch(x){e=x;log(what+' retry '+(i+1)+': '+x.message);await sleep(1000)}}throw e}
+  unlockCmd(bytes){return new Promise(async(res,rej)=>{const t=setTimeout(()=>{this.unlockWaiter=null;rej(new Error('No answer from monitor'))},5000);this.unlockWaiter=v=>{clearTimeout(t);res(v)};try{log('unlock > '+hex(bytes));await this.unlock.writeValueWithResponse(bytes)}catch(e){clearTimeout(t);this.unlockWaiter=null;rej(e)}})}
+  async pairKey(key){
+    // enabling notify on rx0 makes the monitor request BLE bonding (Android shows a prompt)
+    await this.retry(()=>this.rx[0].startNotifications(),'notify rx0');
+    await this.retry(()=>this.unlock.startNotifications(),'notify unlock');
+    let ok=false;
+    for(let i=0;i<10&&!ok;i++){
+      try{const r=await this.unlockCmd(new Uint8Array(17).fill(0).map((v,j)=>j===0?2:0));if(r[0]===0x82&&r[1]===0){ok=true;break}}catch(e){log('key mode: '+e.message)}
+      await sleep(1000);
+    }
+    if(!ok)throw new Error('Monitor did not enter key mode. Is -P- blinking?');
+    const r=await this.unlockCmd(Uint8Array.of(0,...key));
+    if(!(r[0]===0x80&&r[1]===0))throw new Error('Monitor refused the new key');
+    await this.unlock.stopNotifications().catch(()=>{});
+    await this.rx[0].stopNotifications().catch(()=>{});
+  }
+  async unlockWith(key){
+    await this.retry(()=>this.unlock.startNotifications(),'notify unlock');
+    const r=await this.unlockCmd(Uint8Array.of(1,...key));
+    if(!(r[0]===0x81&&r[1]===0))throw new Error('Key mismatch — pair again (hold Bluetooth button until -P-)');
+    await this.unlock.stopNotifications().catch(()=>{});
+  }
+  async notifyAll(){for(const c of this.rx)await this.retry(()=>c.startNotifications(),'notify')}
+  onRx(ch,bytes){
+    this.buf[ch]=bytes;
+    if(!this.buf[0])return;
+    const size=this.buf[0][0],need=Math.ceil(size/16);
+    for(let i=0;i<need;i++)if(!this.buf[i])return;
+    let all=[];for(let i=0;i<need;i++)all.push(...this.buf[i]);
+    all=all.slice(0,size);this.buf=[null,null,null,null];
+    if(xor(all)){log('crc error '+hex(all));return}
+    const type=hex(all.slice(1,3)),addr=(all[3]<<8)|all[4],n=all[5];
+    let payload;
+    if(n>all.length-8)payload=new Uint8Array(n).fill(0xff);
+    else if(type==='8f00')payload=Uint8Array.from(all.slice(6,7));
+    else payload=Uint8Array.from(all.slice(6,6+n));
+    const w=this.waiter;this.waiter=null;w&&w({type,addr,payload});
+  }
+  async cmd(bytes){
+    for(let attempt=0;attempt<5;attempt++){
+      const p=new Promise(res=>{this.waiter=res});
+      this.buf=[null,null,null,null];
+      for(let i=0;i*16<bytes.length;i++)await this.tx[i].writeValueWithResponse(bytes.slice(i*16,i*16+16));
+      const r=await Promise.race([p,sleep(1500).then(()=>null)]);
+      if(r)return r;
+      this.waiter=null;log('timeout, retry '+(attempt+1));
+    }
+    throw new Error('Monitor stopped answering');
+  }
+  withCrc(arr){const a=[...arr];a.push(0,0);a[a.length-1]=xor(a.slice(0,-1));return Uint8Array.from(a)}
+  async start(){const r=await this.cmd(unhex('0800000000100018'));if(r.type!=='8000')throw new Error('Bad start reply')}
+  async end(){const r=await this.cmd(unhex('080f000000000007'));if(r.type!=='8f00')throw new Error('Bad end reply');if(r.payload[0])log('end status '+r.payload[0])}
+  async readBlock(addr,size){
+    const r=await this.cmd(this.withCrc([8,1,0,addr>>8,addr&255,size]));
+    if(r.type!=='8100'||r.addr!==addr)throw new Error('Bad read reply');
+    return r.payload;
+  }
+  async read(addr,len,block=16,onStep){const out=[];while(len>0){const n=Math.min(len,block);out.push(...await this.readBlock(addr,n));addr+=n;len-=n;onStep&&onStep()}return Uint8Array.from(out)}
+  async write(addr,bytes){
+    const r=await this.cmd(this.withCrc([bytes.length+8,1,0xc0,addr>>8,addr&255,bytes.length,...bytes]));
+    if(r.type!=='81c0'||r.addr!==addr)throw new Error('Bad write reply');
+  }
+  disconnect(){try{this.gatt?.disconnect()}catch{}}
+}
+
+/* ---------- record parsing (HEM-7361T, little-endian bitfields) ---------- */
+function parse(rec){
+  if(rec.every(b=>b===0xff))return null;
+  let big=0n;for(let i=rec.length-1;i>=0;i--)big=(big<<8n)|BigInt(rec[i]);
+  const bits=(f,l)=>Number((big>>BigInt(128-(l+1)))&((1n<<BigInt(l-f+1))-1n));
+  const mi=bits(68,73),s=Math.min(bits(74,79),59),mo=bits(82,85),d=bits(86,90),h=bits(91,95),y=bits(98,103)+2000;
+  if(mo<1||mo>12||d<1||d>31||h>23||mi>59)return null;
+  const pad=n=>String(n).padStart(2,'0');
+  return {t:`${y}-${pad(mo)}-${pad(d)} ${pad(h)}:${pad(mi)}:${pad(s)}`,sys:bits(120,127)+25,dia:bits(112,119),bpm:bits(104,111),mov:bits(80,80),ihb:bits(81,81)};
+}
+
+function merge(u,recs){
+  const m=new Map((data[u]||[]).map(r=>[r.t,r]));let added=0;
+  for(const r of recs){if(!m.has(r.t))added++;m.set(r.t,r)}
+  data[u]=[...m.values()].sort((a,b)=>a.t<b.t?1:-1);store.set('bp.records',data);return added;
+}
+
+function getKey(){const k=$('key').value.trim().toLowerCase();if(!/^[0-9a-f]{32}$/.test(k))throw new Error('Pairing key must be 32 hex characters');store.set('bp.key',k);return unhex(k)}
+
+let busy=false;
+async function run(pairing){
+  if(busy)return;
+  if(!navigator.bluetooth){status('This browser has no Web Bluetooth. Open this page in Chrome on Android (over https).');return}
+  busy=true;$('sync').disabled=$('pair').disabled=true;
+  const o=new Omron();
+  try{
+    const key=getKey();
+    await o.connect(pairing);
+    if(pairing){
+      status('Pairing… accept the Android prompt if it shows.');
+      await o.pairKey(key);
+      await o.notifyAll();await o.start();await o.end();
+      status('Paired. Next time, short-press the Bluetooth button and tap Sync.');
+      return;
+    }
+    status('Unlocking…');
+    await o.unlockWith(key);
+    await o.notifyAll();
+    await o.start();
+    const total=USER_START.length*PER_USER;let done=0;progress(0);
+    const results=[];
+    for(let u=0;u<USER_START.length;u++){
+      status(`Reading user ${u+1} memory…`);
+      const bytes=await o.read(USER_START[u],PER_USER*REC,16,()=>{done++;progress(done/total)});
+      const recs=[];for(let i=0;i<bytes.length;i+=REC){const r=parse(bytes.slice(i,i+REC));if(r)recs.push(r)}
+      results.push(recs);
+    }
+    if($('clock').checked){
+      status('Setting monitor clock…');
+      const cur=await o.read(SET_R+TIME[0],TIME[1]-TIME[0],TIME[1]-TIME[0]);
+      const n=new Date();
+      const b=[...cur.slice(0,8),n.getFullYear()-2000,n.getMonth()+1,n.getDate(),n.getHours(),n.getMinutes(),n.getSeconds()];
+      b.push(b.reduce((a,c)=>a+c,0)&255,0);
+      await o.write(SET_W+TIME[0],Uint8Array.from(b));
+    }
+    await o.end();
+    const a1=merge('1',results[0]),a2=merge('2',results[1]);
+    status(`Done. ${a1} new for User 1, ${a2} new for User 2.`);
+    render();
+  }catch(e){
+    status(e.name==='NotFoundError'?'No device picked. Press the monitor\'s Bluetooth button first, then try again.':'Error: '+e.message);
+  }finally{o.disconnect();busy=false;$('sync').disabled=$('pair').disabled=false;setTimeout(()=>progress(null),800)}
+}
+
+/* ---------- UI ---------- */
+const fmt=t=>{const d=new Date(t.replace(' ','T'));return d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})};
+function avg(rs){if(!rs.length)return null;const s=k=>Math.round(rs.reduce((a,r)=>a+ +r[k],0)/rs.length);return {sys:s('sys'),dia:s('dia'),bpm:s('bpm'),n:rs.length}}
+function since(days){const c=new Date();c.setDate(c.getDate()-days);const p=n=>String(n).padStart(2,'0');return `${c.getFullYear()}-${p(c.getMonth()+1)}-${p(c.getDate())} ${p(c.getHours())}:${p(c.getMinutes())}:00`}
+function render(){
+  const rs=data[user]||[];
+  const L=rs[0];
+  $('latest').innerHTML=L?`<div><div class="big">${esc(L.sys)}/${esc(L.dia)}<small> mmHg</small></div><div class="sub">Latest · ${esc(fmt(L.t))}</div><div class="flags">${+L.ihb?'<span>Irregular heartbeat</span>':''}${+L.mov?'<span>Body movement</span>':''}</div></div><div class="pulse"><div class="big">${esc(L.bpm)}</div><div class="sub">pulse/min</div></div>`
+    :`<div><div class="big">–<small> mmHg</small></div><div class="sub">No readings for User ${esc(user)} yet. Sync to pull them from your monitor.</div></div>`;
+  const cells=[['7 days',avg(rs.filter(r=>r.t>=since(7)))],['30 days',avg(rs.filter(r=>r.t>=since(30)))],['All',avg(rs)]];
+  $('stats').innerHTML=cells.map(([l,a])=>`<div><span>${l}</span><b>${a?a.sys+'/'+a.dia:'–'}</b><span>${a?a.n+' readings · '+a.bpm+' bpm':'no data'}</span></div>`).join('');
+  $('list').innerHTML=rs.slice(0,shown).map(r=>`<li><div><div class="v">${esc(r.sys)}/${esc(r.dia)}</div><div class="sub">${esc(fmt(r.t))}${+r.ihb?' · irregular heartbeat':''}${+r.mov?' · movement':''}</div></div><div class="p">${esc(r.bpm)} bpm</div></li>`).join('')||'<li class="sub">Nothing here yet.</li>';
+  $('more').hidden=rs.length<=shown;
+  draw();
+}
+const svg=$('chart');
+function draw(){
+  const rs=(data[user]||[]).slice(0,40).reverse(),W=svg.clientWidth||600,H=220,P={l:34,r:8,t:10,b:22};
+  if(rs.length<2){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="currentColor" opacity=".5" font-size="14">Trend appears after two readings</text>`;return}
+  const vals=rs.flatMap(r=>[+r.sys,+r.dia,+r.bpm]),lo=Math.floor((Math.min(...vals)-10)/20)*20,hi=Math.ceil((Math.max(...vals)+10)/20)*20;
+  const x=i=>P.l+i*(W-P.l-P.r)/(rs.length-1),y=v=>P.t+(hi-v)*(H-P.t-P.b)/(hi-lo);
+  let g='';for(let v=lo;v<=hi;v+=20)g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${P.l-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--mute)">${v}</text>`;
+  const line=(k,c,w)=>`<polyline fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" points="${rs.map((r,i)=>x(i)+','+y(+r[k])).join(' ')}"/>`+rs.map((r,i)=>`<circle cx="${x(i)}" cy="${y(+r[k])}" r="${w+0.5}" fill="${c}"/>`).join('');
+  const first=fmt(rs[0].t),last=fmt(rs[rs.length-1].t);
+  svg.innerHTML=g+line('bpm','var(--mute)',1)+line('dia','var(--dia)',2)+line('sys','var(--acc)',2)+`<text x="${P.l}" y="${H-4}" font-size="11" fill="var(--mute)">${esc(first)}</text><text x="${W-P.r}" y="${H-4}" text-anchor="end" font-size="11" fill="var(--mute)">${esc(last)}</text>`;
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+
+function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+$('exp').onclick=()=>{const rows=['user,datetime,dia,sys,bpm,mov,ihb'];for(const u of ['1','2'])for(const r of (data[u]||[]).slice().reverse())rows.push([u,r.t,r.dia,r.sys,r.bpm,r.mov,r.ihb].join(','));const d=new Date();download(`bp-readings-${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}.csv`,rows.join('\n'))};
+$('impBtn').onclick=()=>$('imp').click();
+$('imp').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;const lines=(await f.text()).trim().split(/\r?\n/);const head=lines.shift().split(',');
+  const idx=k=>head.indexOf(k);const by={1:[],2:[]};
+  for(const l of lines){const c=l.split(',');const u=idx('user')>=0?c[idx('user')]:user;const r={t:c[idx('datetime')],dia:+c[idx('dia')],sys:+c[idx('sys')],bpm:+c[idx('bpm')],mov:+c[idx('mov')]||0,ihb:+c[idx('ihb')]||0};if(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(r.t)&&r.sys)(by[u]||(by[u]=[])).push(r)}
+  const n=merge('1',by[1])+merge('2',by[2]);status(`Imported ${n} new readings.`);render();e.target.value='';
+};
+let armed=false;
+$('clear').onclick=()=>{if(!armed){armed=true;$('clear').textContent='Tap again to delete';setTimeout(()=>{armed=false;$('clear').textContent='Delete all'},3000);return}data={1:[],2:[]};store.set('bp.records',data);armed=false;$('clear').textContent='Delete all';render();status('All readings deleted from this phone.')};
+$('logBtn').onclick=()=>{logEl.hidden=!logEl.hidden;$('logBtn').textContent=logEl.hidden?'Show log':'Hide log'};
+$('help').onclick=()=>{$('howto').hidden=!$('howto').hidden};
+$('user').onchange=e=>{user=e.target.value;store.set('bp.user',user);shown=20;render()};
+$('more').onclick=()=>{shown+=30;render()};
+$('sync').onclick=()=>run(false);
+$('pair').onclick=()=>run(true);
+if(!navigator.bluetooth)status('Web Bluetooth not available here. Use Chrome on Android, from an https address.');
+if(!(data[user]||[]).length&&!store.get('bp.key.saved',false))$('howto').hidden=false;
+render();
+}
+</script>
+</body>
+</html>

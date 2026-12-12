@@ -1,0 +1,62 @@
+# BP Sync
+
+A reliable, local-first replacement for the Omron Connect app for the **Omron HEM-7361T** (M7 Intelli IT / M500 Intelli IT) upper-arm blood pressure monitor.
+
+**Status:**
+
+| Part | State |
+|---|---|
+| Web app (`web/index.html`) | ✅ Working. Pairs and syncs on a Samsung Galaxy S24 in Chrome. |
+| Protocol spec (`docs/PROTOCOL.md`) | ✅ Complete for readout, pairing, time sync and the unread counter |
+| Native Android app | 📋 Planned. See `docs/ANDROID_APP_PLAN.md`. |
+
+## Repository layout
+
+```
+README.md                  this file
+CLAUDE.md                  context for AI coding assistants working on the project
+docs/PROTOCOL.md           BLE protocol: UUIDs, packets, EEPROM map, record format, flows
+docs/ANDROID_APP_PLAN.md   architecture, features, data model, milestones for the native app
+web/index.html             the working Web Bluetooth app (single file, no build step)
+```
+
+## The web app
+
+A single HTML file using **Web Bluetooth**. No build step, no server code, no account.
+
+**Features**
+- Pair (programs a key into the monitor) and sync both User 1 and User 2 (100 readings each)
+- Latest reading, 7-day / 30-day / all-time averages, trend chart (last 40 readings)
+- Irregular heartbeat and body movement flags
+- Optional: set the monitor's clock to the phone's time
+- CSV export and import; readings saved in the browser (localStorage)
+- Editable pairing key and a packet log for debugging
+
+**Requirements**
+- Chrome on Android (or desktop Chrome/Edge). iPhone Safari has no Web Bluetooth.
+- Served over **https**. Opening the file from local storage or inside an in-app viewer won't work. Free hosting options: Netlify Drop (drag and drop the file), GitHub Pages or Cloudflare Pages.
+- Android 12+: Chrome needs the *Nearby devices* permission. Android 11 and lower: Location on.
+
+**Usage**
+1. Force-stop Omron Connect, so it doesn't hold the connection.
+2. **First time:** hold the monitor's Bluetooth button until **-P-** blinks → tap **Pair** → pick `BLESmart_…` (or tick *Show all nearby Bluetooth devices*) → accept Android's pairing prompt.
+3. **Every sync:** short-press the Bluetooth button → tap **Sync readings** (about 30 seconds).
+4. Export a CSV backup now and then. Clearing Chrome's site data deletes stored readings.
+
+**Known side effect:** pairing replaces the key Omron Connect programmed, so the official app must pair again if you go back to it.
+
+**CSV format** (also what the Android app should import):
+
+```
+user,datetime,dia,sys,bpm,mov,ihb
+1,2026-12-12 07:31:05,81,128,72,0,0
+```
+`datetime` is the monitor's local time, `YYYY-MM-DD HH:MM:SS`. `mov` and `ihb` are 0 or 1.
+
+## Credits and licensing
+
+The BLE protocol comes from **[omblepy](https://github.com/userx14/omblepy)** by userx14 and contributors (LazyT, zivanfi, RobertWojtowicz and others), which in turn builds on the reverse-engineering in [UBPM](https://codeberg.org/LazyT/ubpm). This project ports their findings from Python to JavaScript, and later to Kotlin.
+
+The cloned omblepy repository had no LICENSE file. **Confirm the licensing with the authors before you publish or sell** anything based on it, and credit them either way.
+
+Not affiliated with or endorsed by OMRON Healthcare. "OMRON" is a trademark of its owner. This software displays readings recorded by the monitor and does not provide medical advice.
