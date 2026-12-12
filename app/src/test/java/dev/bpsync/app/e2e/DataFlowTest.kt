@@ -1,0 +1,187 @@
+package dev.bpsync.app.e2e
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import dev.bpsync.app.ble.BleScanner
+import dev.bpsync.app.data.BpDatabase
+import dev.bpsync.app.data.KeyVault
+import dev.bpsync.app.data.ReadingRepository
+import dev.bpsync.app.data.SettingsRepository
+import dev.bpsync.app.export.BackupCodec
+import dev.bpsync.app.export.CsvCodec
+import dev.bpsync.app.reminders.Reminders
+import dev.bpsync.app.reminders.Slot
+import dev.bpsync.app.sync.SyncLog
+import dev.bpsync.app.sync.SyncManager
+import dev.bpsync.app.sync.SyncState
+import dev.bpsync.app.ui.components.Toaster
+import dev.bpsync.app.ui.screens.ActiveProfile
+import dev.bpsync.app.ui.screens.HistoryViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.LocalDateTime
+
+/**
+ * Runs the app's real data path on the JVM: SyncManager's demo sync drives the actual protocol
+ * code against the simulated monitor and writes through ReadingRepository into a real (in-memory)
+ * Room database. Only the Bluetooth radio is missing.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class DataFlowTest {
+    private lateinit var context: Context
+    private lateinit var db: BpDatabase
+    private lateinit var repo: ReadingRepository
+    private lateinit var settings: SettingsRepository
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Before fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, BpDatabase::class.java).allowMainThreadQueries().build()
+        repo = ReadingRepository(db)
+        settings = SettingsRepository(context)
+        runBlocking { settings.update { it.copy(demoMode = true, clockSync = true, activeProfileId = 0) } }
+    }
+
+    @After fun tearDown() {
+        db.close()
+        Dispatchers.resetMain()
+    }
+
+    private fun syncManager() = SyncManager(context, scope, BleScanner(context), KeyVault(context), repo, settings, SyncLog(context))
+
+    private suspend fun syncAndWait(m: SyncManager): SyncState = withTimeout(60_000) {
+        m.sync()
+        m.state.first { it is SyncState.Done || it is SyncState.Failed }
+    }
+
+    @Test fun syncStoresEverythingAndResyncAddsNothing() = runBlocking {
+        val m = syncManager()
+        val first = syncAndWait(m)
+        assertTrue("first sync: $first", first is SyncState.Done)
+        val added = (first as SyncState.Done).added
+        val all = repo.allReadings()
+        assertEquals(added, all.size)
+        assertTrue("demo monitor holds readings for both users", all.map { it.userSlot }.toSet() == setOf(1, 2))
+        assertTrue("raw 16 bytes kept", all.all { it.raw?.size == 16 })
+        assertTrue("last sync time recorded", settings.current().lastSyncAt > 0)
+        assertTrue("a sync log was written", SyncLog(context).export().isNotEmpty())
+
+        m.dismiss()
+        val second = syncAndWait(m)
+        assertEquals(0, (second as SyncState.Done).added)
+        assertEquals(all.size, repo.allReadings().size)
+    }
+
+    @Test fun deleteUndoAndExcludeUndoThroughTheViewModel() = runBlocking {
+        syncAndWait(syncManager())
+        val toaster = Toaster()
+        val vm = HistoryViewModel(ActiveProfile(repo, settings), repo, settings, toaster)
+        val profileId = repo.allProfiles().first().id
+        settings.update { it.copy(activeProfileId = profileId) }
+        withTimeout(5_000) { vm.ui.first { it.count > 0 } }
+
+        // Hand entry, then a duplicate at the same minute is refused.
+        val t = LocalDateTime.now().withSecond(0).withNano(0).minusMinutes(3)
+        vm.addManual(t, 131, 84, 70, "clinic").join()
+        assertEquals("Added 131/84", toaster.current.value?.text)
+        vm.addManual(t, 131, 84, 70, null).join()
+        assertEquals(Toaster.Kind.ERROR, toaster.current.value?.kind)
+
+        val manual = repo.listFor(profileId).first { it.source == "manual" }
+        val before = repo.allReadings().size
+        vm.delete(manual).join()
+        assertEquals(before - 1, repo.allReadings().size)
+        val undo = toaster.current.value!!
+        assertEquals("Undo", undo.action)
+        undo.onAction!!.invoke()
+        waitUntil { repo.allReadings().size == before }
+        assertEquals("clinic", repo.listFor(profileId).first { it.source == "manual" }.note)
+
+        val ble = repo.listFor(profileId).first { it.source == "ble" }
+        vm.toggleExcluded(ble).join()
+        assertTrue(repo.listFor(profileId).first { it.id == ble.id }.excluded)
+        toaster.current.value!!.onAction!!.invoke()
+        waitUntil { !repo.listFor(profileId).first { it.id == ble.id }.excluded }
+    }
+
+    @Test fun encryptedBackupAndCsvRoundTrip() = runBlocking {
+        syncAndWait(syncManager())
+        val profiles = repo.allProfiles()
+        val readings = repo.allReadings()
+
+        val bytes = BackupCodec.encode(BackupCodec.toBackup(profiles, readings, settings.current(), null), "correct horse")
+        assertTrue(BackupCodec.isEncrypted(bytes))
+        assertTrue(runCatching { BackupCodec.decode(bytes, "wrong") }.isFailure)
+        val restored = BackupCodec.decode(bytes, "correct horse")
+
+        val db2 = Room.inMemoryDatabaseBuilder(context, BpDatabase::class.java).allowMainThreadQueries().build()
+        val repo2 = ReadingRepository(db2)
+        repo2.replaceAll(BackupCodec.profilesOf(restored), BackupCodec.readingsOf(restored))
+        val back = repo2.allReadings().associateBy { Triple(it.deviceId, it.userSlot, it.measuredAt) }
+        assertEquals(readings.size, back.size)
+        readings.forEach { r ->
+            val b = back.getValue(Triple(r.deviceId, r.userSlot, r.measuredAt))
+            assertEquals(r.systolic, b.systolic)
+            assertTrue(r.raw!!.contentEquals(b.raw))
+        }
+        // Merging the same backup again adds nothing.
+        assertEquals(0, repo2.merge(BackupCodec.profilesOf(restored), BackupCodec.readingsOf(restored)))
+        db2.close()
+
+        val csv = CsvCodec.export(readings, profiles)
+        val imported = CsvCodec.import(csv, profiles, profiles.first().id)
+        assertEquals(readings.size, imported.rows.size)
+        assertEquals(0, imported.skipped)
+    }
+
+    @Test fun reminderFiresWhenNobodyMeasuredAndIsScheduledAgain() = runBlocking {
+        val app = context as Application
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        settings.update { it.copy(remindEvening = true, remindEveningAt = 21 * 60) }
+        val reminders = Reminders(context, settings, db, scope)
+
+        reminders.fire(Slot.EVENING)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val posted = shadowOf(nm).allNotifications
+        assertEquals(1, posted.size)
+        assertEquals("Evening reading", shadowOf(posted[0]).contentTitle)
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        assertNotNull("next reminder scheduled", alarms.peekNextScheduledAlarm())
+
+        // Turning it off cancels the alarm.
+        settings.update { it.copy(remindEvening = false) }
+        reminders.reschedule()
+        assertNull(alarms.peekNextScheduledAlarm())
+    }
+
+    private suspend fun waitUntil(check: suspend () -> Boolean) = withTimeout(5_000) {
+        while (!check()) kotlinx.coroutines.delay(20)
+    }
+}

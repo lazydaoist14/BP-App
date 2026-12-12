@@ -26,7 +26,11 @@ app/                       Android app (Kotlin, Compose, Hilt, Room)
 ## The Android app
 
 Build with `./gradlew :app:assembleDebug` (JDK 17+, Android SDK 35). `./gradlew test` runs the
-protocol tests, export/statistics tests and screen snapshots (`app/src/test/snapshots/images/`).
+protocol tests, export/statistics tests, screen snapshots (`app/src/test/snapshots/images/`) and
+Robolectric end-to-end tests (`app/src/test/java/dev/bpsync/app/e2e/`): the demo sync through the
+real protocol code into Room, undo, encrypted backup and CSV round trips, reminders, and swipe/tap
+interactions. Robolectric downloads a ~160 MB Android jar on first run; Maven Central rate-limits it
+from busy shared IPs, so cache `~/.m2` in CI.
 
 - **Sync:** guided pairing; one tap reads both users' 200 slots, sets the monitor's clock and
   de-duplicates. Demo mode simulates a monitor.

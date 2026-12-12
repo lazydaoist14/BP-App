@@ -1,0 +1,141 @@
+package dev.bpsync.app.e2e
+
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
+import dev.bpsync.app.ui.components.WheelPicker
+import dev.bpsync.app.data.ProfileEntity
+import dev.bpsync.app.data.ReadingEntity
+import dev.bpsync.app.data.Settings
+import dev.bpsync.app.data.ThemeMode
+import dev.bpsync.app.ui.components.LocalToaster
+import dev.bpsync.app.ui.components.ToastHost
+import dev.bpsync.app.ui.components.Toaster
+import dev.bpsync.app.ui.screens.HistoryContent
+import dev.bpsync.app.ui.screens.HistoryFilter
+import dev.bpsync.app.ui.screens.HistoryUi
+import dev.bpsync.app.ui.theme.BpTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.LocalDateTime
+
+/** Drives the History screen and the toaster the way a person would: taps, swipes, wheels. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
+class InteractionTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val now = LocalDateTime.now().withSecond(0).withNano(0)
+    private val dad = ProfileEntity(1, "Dad", 0, 1)
+
+    private fun reading(id: Long, minutesAgo: Long, sys: Int, dia: Int, source: String) = ReadingEntity(
+        id = id, deviceId = if (source == "ble") "AA" else "manual", userSlot = if (source == "ble") 1 else 0, profileId = 1,
+        measuredAt = now.minusMinutes(minutesAgo), zoneId = "Asia/Kolkata", systolic = sys, diastolic = dia, pulse = 70,
+        irregularHeartbeat = false, bodyMovement = false, raw = null, source = source, syncedAt = Instant.EPOCH,
+    )
+
+    private val manual = reading(1, 5, 141, 92, "manual")
+    private val fromMonitor = reading(2, 30, 128, 82, "ble")
+    private val ui = HistoryUi(
+        listOf(now.toLocalDate() to listOf(manual, fromMonitor)), HistoryFilter.ALL, Settings(), 1, 2, latest = manual,
+    )
+
+    private val deleted = mutableListOf<ReadingEntity>()
+    private val toggled = mutableListOf<ReadingEntity>()
+    private val added = mutableListOf<List<Any?>>()
+
+    private fun showHistory() = rule.setContent {
+        BpTheme(ThemeMode.LIGHT) {
+            HistoryContent(
+                ui, PaddingValues(), {}, {}, { deleted += it }, { toggled += it },
+                { t, s, d, p, n -> added += listOf(t, s, d, p, n) },
+            )
+        }
+    }
+
+    @Test fun swipeDeletesHandEnteredAndLeavesOutMonitorReadings() {
+        showHistory()
+        rule.onNodeWithText("141/92").performTouchInput { swipeLeft() }
+        rule.waitUntil(3_000) { deleted.isNotEmpty() }
+        assertEquals(manual.id, deleted.single().id)
+
+        rule.onNodeWithText("128/82").performTouchInput { swipeLeft() }
+        rule.waitUntil(3_000) { toggled.isNotEmpty() }
+        assertEquals(fromMonitor.id, toggled.single().id)
+        assertTrue("monitor reading must never be deleted by a swipe", deleted.none { it.id == fromMonitor.id })
+    }
+
+    @Test fun addSheetStartsAtLastReadingAndAdds() {
+        showHistory()
+        rule.onNodeWithContentDescription("Add reading").performClick()
+        rule.onNodeWithText("Add a reading").assertIsDisplayed()
+        // Pre-set to the last reading, so a typical entry is a few flicks away.
+        // Touch input doesn't reach the sheet's window under Robolectric; invoke the button's
+        // click action instead, which runs the same handler (validation, then onAdd).
+        rule.onNodeWithText("Add 141/92").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(listOf(141, 92, 70, null), added.single().subList(1, 5))
+    }
+
+    // Robolectric doesn't deliver drags inside a bottom sheet's window (a plain LazyColumn there
+    // doesn't scroll either), so the wheel's gesture is tested on its own.
+    @Test fun wheelFlickChangesValueAndReportsIt() {
+        var value = 0
+        rule.setContent { BpTheme(ThemeMode.LIGHT) { WheelPicker(60..260, 141, { value = it }, Modifier.width(100.dp), label = "SYS") } }
+        rule.waitForIdle()
+        assertEquals(141, value)
+        rule.onNodeWithContentDescription("SYS").performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        assertTrue("flick up raises the value: $value", value > 141)
+        val up = value
+        rule.onNodeWithContentDescription("SYS").performTouchInput { swipeDown() }
+        rule.waitForIdle()
+        assertTrue("flick down lowers it: $value", value < up)
+    }
+
+    @Test fun monthViewShowsCalendarAndDayReadings() {
+        showHistory()
+        rule.onNodeWithText("Month").performClick()
+        rule.onNodeWithText("Measured on", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("141/92").assertIsDisplayed()
+    }
+
+    @Test fun toastUndoRunsTheAction() {
+        val toaster = Toaster()
+        var undone = false
+        rule.setContent {
+            BpTheme(ThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalToaster provides toaster) {
+                    Box(Modifier.fillMaxSize()) { ToastHost(toaster, Modifier.align(Alignment.BottomCenter)) }
+                }
+            }
+        }
+        toaster.show("Reading 141/92 deleted", action = "Undo") { undone = true }
+        rule.onNodeWithText("Undo").performClick()
+        assertTrue(undone)
+        rule.waitUntil(2_000) { rule.onAllNodesWithText("Reading 141/92 deleted").fetchSemanticsNodes().isEmpty() }
+    }
+}
