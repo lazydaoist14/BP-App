@@ -3,6 +3,7 @@ package dev.bpsync.app.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -136,7 +137,10 @@ fun BpTheme(mode: ThemeMode = ThemeMode.SYSTEM, dynamic: Boolean = false, conten
         else -> LightScheme
     }
     CompositionLocalProvider(LocalBpColors provides if (dark) DarkBp else LightBp) {
-        MaterialTheme(colorScheme = scheme, typography = BpTypography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = BpTypography) {
+            // No root Surface: give un-coloured text and icons the right default for the scheme.
+            CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
 

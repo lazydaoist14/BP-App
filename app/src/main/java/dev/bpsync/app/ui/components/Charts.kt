@@ -1,6 +1,8 @@
 package dev.bpsync.app.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -94,10 +97,9 @@ fun TrendChart(
     val c = Bp.colors
     val muted = c.muted
     val grid = c.border
-    val draw = remember { Animatable(0f) }
+    val draw = rememberIntro()
     LaunchedEffect(days.size, days.firstOrNull()?.date, days.lastOrNull()?.date) {
-        draw.snapTo(0f)
-        draw.animateTo(1f, tween(900, easing = Motion.SmoothOut))
+        draw.replay(tween(900, easing = Motion.SmoothOut))
     }
     var scrub by remember { mutableStateOf<Int?>(null) }
     val haptics = LocalHapticFeedback.current
@@ -248,8 +250,8 @@ fun Legend(items: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
 /** Tiny line of recent systolic values, drawn in on appear. */
 @Composable
 fun Sparkline(values: List<Int>, color: Color, modifier: Modifier = Modifier) {
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(values) { p.snapTo(0f); p.animateTo(1f, tween(1100, easing = Motion.SmoothOut)) }
+    val p = rememberIntro()
+    LaunchedEffect(values) { p.replay(tween(1100, easing = Motion.SmoothOut)) }
     Canvas(modifier) {
         if (values.size < 2) return@Canvas
         val lo = values.min() - 4f
@@ -276,8 +278,8 @@ fun Sparkline(values: List<Int>, color: Color, modifier: Modifier = Modifier) {
 fun DistributionBar(bands: List<Band>, counts: List<Int>, modifier: Modifier = Modifier) {
     val total = counts.sum().coerceAtLeast(1)
     val grow by animateFloatAsState(1f, tween(900, easing = Motion.SmoothOut), label = "grow")
-    val start = remember { Animatable(0f) }
-    LaunchedEffect(counts) { start.snapTo(0f); start.animateTo(1f, tween(900, easing = Motion.SmoothOut)) }
+    val start = rememberIntro()
+    LaunchedEffect(counts) { start.replay(tween(900, easing = Motion.SmoothOut)) }
     Column(modifier) {
         Canvas(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(50))) {
             var x = 0f
@@ -308,8 +310,8 @@ fun DistributionBar(bands: List<Band>, counts: List<Int>, modifier: Modifier = M
 /** 24 bars of mean systolic by hour; empty hours stay as faint ticks. */
 @Composable
 fun HourStrip(hourly: List<Double?>, color: Color, modifier: Modifier = Modifier) {
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(hourly) { p.snapTo(0f); p.animateTo(1f, tween(800, easing = Motion.SmoothOut)) }
+    val p = rememberIntro()
+    LaunchedEffect(hourly) { p.replay(tween(800, easing = Motion.SmoothOut)) }
     val muted = Bp.colors.muted
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 9.sp, color = muted)
@@ -340,8 +342,8 @@ fun HourStrip(hourly: List<Double?>, color: Color, modifier: Modifier = Modifier
 @Composable
 fun CompareBars(rows: List<Triple<String, Int?, Int?>>, maxValue: Int = 180, modifier: Modifier = Modifier) {
     val c = Bp.colors
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(rows) { p.snapTo(0f); p.animateTo(1f, tween(800, easing = Motion.SmoothOut)) }
+    val p = rememberIntro()
+    LaunchedEffect(rows) { p.replay(tween(800, easing = Motion.SmoothOut)) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         rows.forEach { (label, sys, dia) ->
             Column {
@@ -358,4 +360,20 @@ fun CompareBars(rows: List<Triple<String, Int?, Int?>>, maxValue: Int = 180, mod
             }
         }
     }
+}
+
+/** Intro progress 0 → 1 that is already finished in previews and snapshot tests. */
+class Intro(private val anim: Animatable<Float, AnimationVector1D>, private val static: Boolean) {
+    val value: Float get() = anim.value
+    suspend fun replay(spec: AnimationSpec<Float>) {
+        if (static) return
+        anim.snapTo(0f)
+        anim.animateTo(1f, spec)
+    }
+}
+
+@Composable
+private fun rememberIntro(): Intro {
+    val inspecting = LocalInspectionMode.current
+    return remember { Intro(Animatable(if (inspecting) 1f else 0f), inspecting) }
 }

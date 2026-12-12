@@ -1,0 +1,168 @@
+package dev.bpsync.app.snapshots
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.android.resources.NightMode
+import dev.bpsync.app.data.ProfileEntity
+import dev.bpsync.app.data.ReadingEntity
+import dev.bpsync.app.data.Settings
+import dev.bpsync.app.data.ThemeMode
+import dev.bpsync.app.export.PdfReport
+import dev.bpsync.app.export.ReportOptions
+import dev.bpsync.app.stats.BpStats
+import dev.bpsync.app.sync.DemoMonitor
+import dev.bpsync.app.sync.SyncState
+import dev.bpsync.app.ui.components.SyncIsland
+import dev.bpsync.app.ui.screens.HistoryContent
+import dev.bpsync.app.ui.screens.HistoryFilter
+import dev.bpsync.app.ui.screens.HistoryUi
+import dev.bpsync.app.ui.screens.HomeContent
+import dev.bpsync.app.ui.screens.HomeUi
+import dev.bpsync.app.ui.screens.InsightRange
+import dev.bpsync.app.ui.screens.InsightsContent
+import dev.bpsync.app.ui.screens.InsightsUi
+import dev.bpsync.app.ui.theme.BpTheme
+import dev.bpsync.omron.Hem7361t
+import org.junit.Rule
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** Renders key screens with demo data so the design can be reviewed without a device. */
+class ScreenSnapshots {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false), maxPercentDifference = 1.0)
+
+    private val now = LocalDateTime.now()
+    private val profiles = listOf(
+        ProfileEntity(1, "Dad", 0xFFEF4E5A.toInt(), 1, targetSys = 130, targetDia = 80),
+        ProfileEntity(2, "Mom", 0xFF13B5C6.toInt(), 2),
+    )
+
+    private val readings: List<ReadingEntity> by lazy {
+        val dev = DemoMonitor.create(now)
+        (0 until 100).mapNotNull { i ->
+            val start = Hem7361t.userStarts[0] + i * 16
+            Hem7361t.parse(dev.eeprom.copyOfRange(start, start + 16))
+        }.map {
+            ReadingEntity(
+                id = it.time.hashCode().toLong(), deviceId = "demo", userSlot = 1, profileId = 1, measuredAt = it.time, zoneId = "Asia/Kolkata",
+                systolic = it.systolic, diastolic = it.diastolic, pulse = it.pulse, irregularHeartbeat = it.irregularHeartbeat,
+                bodyMovement = it.bodyMovement, raw = it.raw, source = "ble", syncedAt = Instant.now(),
+                note = if (it.time.dayOfMonth % 5 == 0) "after coffee" else null,
+            )
+        }.sortedByDescending { it.measuredAt }
+    }
+
+    private val settings = Settings(onboarded = true, deviceAddress = "AA:BB:CC:DD:EE:FF", deviceName = "BLESmart_0001", lastSyncAt = System.currentTimeMillis() - 2 * 3600_000)
+
+    private fun homeUi() = HomeUi(
+        loaded = true, profiles = profiles, active = profiles[0], latest = readings.first(),
+        avg7 = BpStats.average(BpStats.since(readings, 7, now)), avg30 = BpStats.average(BpStats.since(readings, 30, now)),
+        spark7 = BpStats.since(readings, 7, now).reversed().map { it.systolic }.takeLast(20),
+        spark30 = BpStats.daily(BpStats.since(readings, 30, now)).map { it.sys.toInt() },
+        days14 = BpStats.daily(BpStats.since(readings, 14, now)), total = readings.size, settings = settings,
+    )
+
+    @Composable
+    private fun Themed(dark: Boolean = false, content: @Composable () -> Unit) {
+        // Paparazzi never advances the frame clock, so entrance animations must start finished.
+        CompositionLocalProvider(LocalInspectionMode provides true) {
+            BpTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+            }
+        }
+    }
+
+    @Test fun home_light() = paparazzi.snapshot {
+        Themed { HomeContent(homeUi(), SyncState.Idle, PaddingValues(), {}, {}, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun home_dark_syncing() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = NightMode.NIGHT))
+        paparazzi.snapshot {
+            Themed(dark = true) { HomeContent(homeUi(), SyncState.Working("Reading User 1", 0.42f), PaddingValues(), {}, {}, {}, {}, {}, {}, {}) }
+        }
+    }
+
+    @Test fun home_empty() = paparazzi.snapshot {
+        Themed { HomeContent(HomeUi(loaded = true, profiles = profiles, active = profiles[0], settings = Settings(onboarded = true)), SyncState.Idle, PaddingValues(), {}, {}, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun island_states() = paparazzi.snapshot {
+        Themed {
+            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                SyncIsland(SyncState.Idle, "Synced 2 h ago · Sync", {}, {})
+                SyncIsland(SyncState.Searching(false), "", {}, {})
+                SyncIsland(SyncState.Connecting, "", {}, {})
+                SyncIsland(SyncState.Working("Reading User 2", 0.73f), "", {}, {})
+                SyncIsland(SyncState.Done(3, 128, 82, true), "", {}, {})
+                SyncIsland(SyncState.Failed("Monitor not found", "Short-press the Bluetooth button on the monitor so its BT symbol blinks, then sync again."), "", {}, {})
+            }
+        }
+    }
+
+    @Test fun history() = paparazzi.snapshot {
+        Themed {
+            HistoryContent(
+                HistoryUi(readings.groupBy { it.measuredAt.toLocalDate() }.toList(), HistoryFilter.ALL, settings, 1, readings.size),
+                PaddingValues(), {}, {}, {}, { _, _, _, _, _ -> },
+            )
+        }
+    }
+
+    @Test fun insights() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false, screenHeight = 5200))
+        val sel = BpStats.since(readings, 30, now)
+        paparazzi.snapshot {
+            Themed {
+                InsightsContent(
+                    InsightsUi(InsightRange.M, BpStats.summary(sel, settings.guideline), BpStats.daily(sel), settings, profiles[0]),
+                    PaddingValues(), {}, {},
+                )
+            }
+        }
+    }
+
+    @Test fun pdf_page_1() = pdfPage(0)
+    @Test fun pdf_page_2() = pdfPage(1)
+    @Test fun pdf_page_3() = pdfPage(2)
+
+    /** One A4 page at 2x, shown at 1:1 so the snapshot is readable. */
+    private fun pdfPage(index: Int) {
+        val report = PdfReport(profiles[0], readings, ReportOptions(from = LocalDate.now().minusDays(29), to = LocalDate.now()))
+        if (index >= report.pageCount) return
+        val scale = 2
+        val bmp = Bitmap.createBitmap(report.pageWidth * scale, report.pageHeight * scale, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).apply { drawColor(android.graphics.Color.WHITE); scale(scale.toFloat(), scale.toFloat()); report.drawPage(this, index) }
+        paparazzi.unsafeUpdateConfig(
+            deviceConfig = DeviceConfig.PIXEL_6.copy(
+                softButtons = false, screenWidth = bmp.width, screenHeight = bmp.height,
+                density = com.android.resources.Density.MEDIUM,
+            ),
+        )
+        paparazzi.snapshot {
+            Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
+    }
+}

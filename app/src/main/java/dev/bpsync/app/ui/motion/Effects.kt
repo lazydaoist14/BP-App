@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,10 +84,11 @@ fun Modifier.revealIn(
     stagger: Int = Motion.STAGGER,
     baseDelay: Int = 0,
 ): Modifier = composed {
-    val p = remember { Animatable(0f) }
+    val inspecting = LocalInspectionMode.current
+    val p = remember { Animatable(if (inspecting) 1f else 0f) }
     val density = LocalDensity.current
     LaunchedEffect(Unit) {
-        p.animateTo(1f, tween(duration, baseDelay + index.coerceAtMost(12) * stagger, Motion.Reveal))
+        if (!inspecting) p.animateTo(1f, tween(duration, baseDelay + index.coerceAtMost(12) * stagger, Motion.Reveal))
     }
     val risePx = with(density) { rise.toPx() }
     val blurPx = with(density) { blur.toPx() }
@@ -146,8 +148,9 @@ fun RollingNumber(value: Int, modifier: Modifier = Modifier, style: TextStyle = 
 /** Counts up to [value] (affectUI number ticker: 900 ms, ease-out-quart), then follows changes. */
 @Composable
 fun TickerNumber(value: Int, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, color: Color = LocalContentColor.current, duration: Int = 900) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(value) { anim.animateTo(value.toFloat(), tween(duration, easing = Motion.OutQuart)) }
+    val inspecting = LocalInspectionMode.current
+    val anim = remember { Animatable(if (inspecting) value.toFloat() else 0f) }
+    LaunchedEffect(value) { if (!inspecting) anim.animateTo(value.toFloat(), tween(duration, easing = Motion.OutQuart)) else anim.snapTo(value.toFloat()) }
     Text(anim.value.toInt().toString(), modifier = modifier, style = style, color = color)
 }
 
@@ -174,10 +177,12 @@ fun ShimmerText(text: String, modifier: Modifier = Modifier, style: TextStyle = 
  */
 @Composable
 fun SuccessCheck(modifier: Modifier = Modifier, color: Color, size: Dp = 64.dp, onDone: () -> Unit = {}) {
-    val body = remember { Animatable(0f) }
-    val bob = remember { Animatable(0f) }
-    val path = remember { Animatable(0f) }
+    val start = if (LocalInspectionMode.current) 1f else 0f
+    val body = remember { Animatable(start) }
+    val bob = remember { Animatable(start) }
+    val path = remember { Animatable(start) }
     LaunchedEffect(Unit) {
+        if (start == 1f) return@LaunchedEffect
         launch { bob.animateTo(1f, tween(Motion.VERY_SLOW, easing = Motion.BounceSoft)) }
         launch { path.animateTo(1f, tween(Motion.VERY_SLOW, Motion.MICRO, Motion.SmoothOut)) }
         body.animateTo(1f, tween(Motion.VERY_SLOW, easing = Motion.SmoothOut))

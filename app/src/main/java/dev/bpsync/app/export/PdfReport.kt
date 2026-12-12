@@ -69,115 +69,118 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f }
 
+    private sealed interface PageSpec {
+        data object Overview : PageSpec
+        data class Weekly(val rows: List<dev.bpsync.app.stats.WeekRow>, val first: Boolean) : PageSpec
+        data class Table(val rows: List<ReadingEntity>, val first: Boolean) : PageSpec
+    }
+
+    private val rowH = 15f
+    private val tableCapacity = ((H - 2 * M - 60f) / rowH).toInt()
+
+    private val plan: List<PageSpec> by lazy {
+        val weekly = BpStats.weekly(readings, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
+        buildList {
+            add(PageSpec.Overview)
+            if (o.includeWeekly && weekly.isNotEmpty()) weekly.chunked(34).forEachIndexed { i, c -> add(PageSpec.Weekly(c, i == 0)) }
+            if (o.includeTable && readings.isNotEmpty()) {
+                readings.sortedByDescending { it.measuredAt }.chunked(tableCapacity).forEachIndexed { i, c -> add(PageSpec.Table(c, i == 0)) }
+            }
+        }
+    }
+
+    val pageCount: Int get() = plan.size
+    val pageWidth: Int get() = W.toInt()
+    val pageHeight: Int get() = H.toInt()
+
     fun write(out: OutputStream) {
         val doc = PdfDocument()
-        val tableRows = readings.sortedByDescending { it.measuredAt }
-        val weekly = BpStats.weekly(readings, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
-
-        // Work out the page count up front for "page x of y".
-        val rowH = 15f
-        val firstTableCapacity = ((H - 2 * M - 60f) / rowH).toInt()
-        val weeklyPages = if (o.includeWeekly && weekly.isNotEmpty()) max(1, ceil(weekly.size / 34.0).toInt()) else 0
-        val tablePages = if (o.includeTable && tableRows.isNotEmpty()) ceil(tableRows.size / firstTableCapacity.toDouble()).toInt() else 0
-        val total = 1 + weeklyPages + tablePages
-        var pageNo = 0
-
-        fun newPage(): PdfDocument.Page {
-            pageNo++
-            return doc.startPage(PdfDocument.PageInfo.Builder(W.toInt(), H.toInt(), pageNo).create())
+        for (i in plan.indices) {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(W.toInt(), H.toInt(), i + 1).create())
+            drawPage(page.canvas, i)
+            doc.finishPage(page)
         }
-        fun finish(p: PdfDocument.Page) {
-            footer(p.canvas, pageNo, total)
-            doc.finishPage(p)
-        }
-
-        // ---- page 1 ----
-        newPage().also { p ->
-            val c = p.canvas
-            var y = header(c)
-            y = summaryGrid(c, y + 14f)
-            y = trendChart(c, y + 18f, 200f)
-            y = distribution(c, y + 18f)
-            timeOfDay(c, y + 18f)
-            finish(p)
-        }
-
-        // ---- weekly ----
-        if (weeklyPages > 0) {
-            weekly.chunked(34).forEachIndexed { i, chunk ->
-                val p = newPage()
-                val c = p.canvas
-                var y = M + 10f
-                c.drawText(if (i == 0) "Weekly averages" else "Weekly averages (continued)", M, y, paint(size = 15f, bold = true))
-                y += 22f
-                val cols = floatArrayOf(M, M + 120f, M + 175f, M + 255f, M + 315f, M + 405f)
-                listOf("Week starting", "Readings", "Average", "Pulse", "Morning", "Evening").forEachIndexed { k, h ->
-                    c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
-                }
-                y += 6f
-                c.drawLine(M, y, W - M, y, stroke.apply { color = line })
-                y += 14f
-                chunk.forEach { w ->
-                    c.drawText(w.weekStart.format(dateFmt), cols[0], y, paint(size = 9.5f))
-                    c.drawText("${w.avg.count}", cols[1], y, paint(size = 9.5f))
-                    c.drawText("${w.avg.sys}/${w.avg.dia}", cols[2], y, paint(size = 9.5f, bold = true))
-                    c.drawText("${w.avg.pulse}", cols[3], y, paint(size = 9.5f))
-                    c.drawText(w.morning?.let { "${it.sys}/${it.dia} (${it.count})" } ?: "–", cols[4], y, paint(size = 9.5f))
-                    c.drawText(w.evening?.let { "${it.sys}/${it.dia} (${it.count})" } ?: "–", cols[5], y, paint(size = 9.5f))
-                    y += 18f
-                }
-                finish(p)
-            }
-        }
-
-        // ---- every reading ----
-        if (tablePages > 0) {
-            tableRows.chunked(firstTableCapacity).forEachIndexed { i, chunk ->
-                val p = newPage()
-                val c = p.canvas
-                var y = M + 10f
-                c.drawText(if (i == 0) "All readings" else "All readings (continued)", M, y, paint(size = 15f, bold = true))
-                y += 22f
-                val cols = floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 315f, M + 375f)
-                listOf("Date", "Time", "SYS", "DIA", "Pulse", "Flags", "Note").forEachIndexed { k, h ->
-                    c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
-                }
-                y += 6f
-                c.drawLine(M, y, W - M, y, stroke.apply { color = line })
-                y += 12f
-                var lastDate: LocalDate? = null
-                chunk.forEach { r ->
-                    val d = r.measuredAt.toLocalDate()
-                    if (d != lastDate) {
-                        c.drawText(d.format(rowDate), cols[0], y, paint(size = 9f))
-                        lastDate = d
-                    }
-                    c.drawText(r.measuredAt.format(timeFmt), cols[1], y, paint(mute, 9f))
-                    val band = o.guideline.classify(r.systolic, r.diastolic)
-                    if (band >= 0) {
-                        fill.color = o.guideline.bands[band].color
-                        c.drawCircle(cols[2] - 6f, y - 3f, 2.6f, fill)
-                    }
-                    c.drawText("${r.systolic}", cols[2], y, paint(size = 9.5f, bold = true))
-                    c.drawText("${r.diastolic}", cols[3], y, paint(size = 9.5f, bold = true))
-                    c.drawText("${r.pulse}", cols[4], y, paint(size = 9.5f))
-                    val flags = buildList {
-                        if (r.irregularHeartbeat) add("IHB")
-                        if (r.bodyMovement) add("MOV")
-                        if (r.excluded) add("excl.")
-                        if (r.source == "manual") add("manual")
-                    }.joinToString(" ")
-                    c.drawText(flags, cols[5], y, paint(mute, 8.5f))
-                    val note = listOfNotNull(r.note, r.tags).joinToString(" · ")
-                    c.drawText(ellipsize(note, W - M - cols[6], paint(mute, 8.5f)), cols[6], y, paint(mute, 8.5f))
-                    y += rowH
-                }
-                finish(p)
-            }
-        }
-
         doc.writeTo(out)
         doc.close()
+    }
+
+    /** Draws page [index] (0-based) onto any canvas of [pageWidth] × [pageHeight] points. */
+    fun drawPage(c: Canvas, index: Int) {
+        when (val spec = plan[index]) {
+            PageSpec.Overview -> {
+                var y = header(c)
+                y = summaryGrid(c, y + 14f)
+                y = trendChart(c, y + 18f, 200f)
+                y = distribution(c, y + 18f)
+                timeOfDay(c, y + 18f)
+            }
+            is PageSpec.Weekly -> weeklyPage(c, spec.rows, spec.first)
+            is PageSpec.Table -> tablePage(c, spec.rows, spec.first)
+        }
+        footer(c, index + 1, plan.size)
+    }
+
+    private fun weeklyPage(c: Canvas, chunk: List<dev.bpsync.app.stats.WeekRow>, first: Boolean) {
+        var y = M + 10f
+        c.drawText(if (first) "Weekly averages" else "Weekly averages (continued)", M, y, paint(size = 15f, bold = true))
+        y += 22f
+        val cols = floatArrayOf(M, M + 120f, M + 175f, M + 255f, M + 315f, M + 405f)
+        listOf("Week starting", "Readings", "Average", "Pulse", "Morning", "Evening").forEachIndexed { k, h ->
+            c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
+        }
+        y += 6f
+        c.drawLine(M, y, W - M, y, stroke.apply { color = line; strokeWidth = 0.6f; pathEffect = null })
+        y += 14f
+        chunk.forEach { w ->
+            c.drawText(w.weekStart.format(dateFmt), cols[0], y, paint(size = 9.5f))
+            c.drawText("${w.avg.count}", cols[1], y, paint(size = 9.5f))
+            c.drawText("${w.avg.sys}/${w.avg.dia}", cols[2], y, paint(size = 9.5f, bold = true))
+            c.drawText("${w.avg.pulse}", cols[3], y, paint(size = 9.5f))
+            c.drawText(w.morning?.let { "${it.sys}/${it.dia} (${it.count})" } ?: "–", cols[4], y, paint(size = 9.5f))
+            c.drawText(w.evening?.let { "${it.sys}/${it.dia} (${it.count})" } ?: "–", cols[5], y, paint(size = 9.5f))
+            y += 18f
+        }
+    }
+
+    private fun tablePage(c: Canvas, chunk: List<ReadingEntity>, first: Boolean) {
+        var y = M + 10f
+        c.drawText(if (first) "All readings" else "All readings (continued)", M, y, paint(size = 15f, bold = true))
+        y += 22f
+        val cols = floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 315f, M + 375f)
+        listOf("Date", "Time", "SYS", "DIA", "Pulse", "Flags", "Note").forEachIndexed { k, h ->
+            c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
+        }
+        y += 6f
+        c.drawLine(M, y, W - M, y, stroke.apply { color = line; strokeWidth = 0.6f; pathEffect = null })
+        y += 12f
+        var lastDate: LocalDate? = null
+        chunk.forEach { r ->
+            val d = r.measuredAt.toLocalDate()
+            if (d != lastDate) {
+                if (lastDate != null) c.drawLine(M, y - 10.5f, W - M, y - 10.5f, stroke.apply { color = line; strokeWidth = 0.4f })
+                c.drawText(d.format(rowDate), cols[0], y, paint(size = 9f))
+                lastDate = d
+            }
+            c.drawText(r.measuredAt.format(timeFmt), cols[1], y, paint(mute, 9f))
+            val band = o.guideline.classify(r.systolic, r.diastolic)
+            if (band >= 0) {
+                fill.color = o.guideline.bands[band].color
+                c.drawCircle(cols[2] - 6f, y - 3f, 2.6f, fill)
+            }
+            c.drawText("${r.systolic}", cols[2], y, paint(size = 9.5f, bold = true))
+            c.drawText("${r.diastolic}", cols[3], y, paint(size = 9.5f, bold = true))
+            c.drawText("${r.pulse}", cols[4], y, paint(size = 9.5f))
+            val flags = buildList {
+                if (r.irregularHeartbeat) add("IHB")
+                if (r.bodyMovement) add("MOV")
+                if (r.excluded) add("excl.")
+                if (r.source == "manual") add("manual")
+            }.joinToString(" ")
+            c.drawText(flags, cols[5], y, paint(mute, 8.5f))
+            val note = listOfNotNull(r.note, r.tags).joinToString(" · ")
+            c.drawText(ellipsize(note, W - M - cols[6], paint(mute, 8.5f)), cols[6], y, paint(mute, 8.5f))
+            y += rowH
+        }
     }
 
     private fun ellipsize(text: String, width: Float, p: Paint): String {
@@ -227,8 +230,8 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             Triple("Systolic trend", s.sysSlopePerWeek?.let { "%+.1f".format(it) } ?: "–", trend),
             Triple("Pulse pressure", s.pulsePressure?.let { "$it" } ?: "–", "mmHg, SYS − DIA"),
             Triple("Mean arterial", s.meanArterial?.let { "$it" } ?: "–", "mmHg, (SYS + 2·DIA) / 3"),
-            Triple("Irregular heartbeat", "${s.irregular}", "readings flagged by the monitor"),
-            Triple("Body movement", "${s.movement}", "readings flagged by the monitor"),
+            Triple("Irregular heartbeat", "${s.irregular}", "flagged by the monitor"),
+            Triple("Body movement", "${s.movement}", "flagged by the monitor"),
         )
         items.forEachIndexed { i, (l, v, sub) ->
             val x = M + (i % cols) * (w + gap)

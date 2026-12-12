@@ -138,6 +138,18 @@ val SUGGESTED_TAGS = listOf("after coffee", "after exercise", "stressed", "relax
 @Composable
 fun HistoryScreen(contentPadding: PaddingValues, vm: HistoryViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    HistoryContent(ui, contentPadding, vm::setFilter, vm::save, vm::delete, vm::addManual)
+}
+
+@Composable
+fun HistoryContent(
+    ui: HistoryUi,
+    contentPadding: PaddingValues,
+    onFilter: (HistoryFilter) -> Unit,
+    onSave: (ReadingEntity) -> Unit,
+    onDelete: (ReadingEntity) -> Unit,
+    onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit,
+) {
     var open by remember { mutableStateOf<ReadingEntity?>(null) }
     var adding by remember { mutableStateOf(false) }
     val c = Bp.colors
@@ -155,7 +167,7 @@ fun HistoryScreen(contentPadding: PaddingValues, vm: HistoryViewModel = hiltView
                     Text("${ui.count} readings", style = MaterialTheme.typography.bodyMedium, color = c.muted)
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        SlidingPills(HistoryFilter.entries, ui.filter, vm::setFilter, { it.label })
+                        SlidingPills(HistoryFilter.entries, ui.filter, onFilter, { it.label })
                     }
                 }
             }
@@ -206,8 +218,8 @@ fun HistoryScreen(contentPadding: PaddingValues, vm: HistoryViewModel = hiltView
         ) { Icon(Icons.Rounded.Add, "Add reading", tint = MaterialTheme.colorScheme.onPrimary) }
     }
 
-    open?.let { r -> ReadingSheet(r, ui.settings, onDismiss = { open = null }, onSave = { vm.save(it); open = null }, onDelete = { vm.delete(it); open = null }) }
-    if (adding) AddReadingSheet(onDismiss = { adding = false }) { t, s, d, p, n -> vm.addManual(t, s, d, p, n); adding = false }
+    open?.let { r -> ReadingSheet(r, ui.settings, onDismiss = { open = null }, onSave = { onSave(it); open = null }, onDelete = { onDelete(it); open = null }) }
+    if (adding) AddReadingSheet(onDismiss = { adding = false }) { t, s, d, p, n -> onAdd(t, s, d, p, n); adding = false }
 }
 
 @Composable

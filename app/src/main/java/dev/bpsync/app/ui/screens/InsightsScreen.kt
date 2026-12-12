@@ -99,6 +99,11 @@ class InsightsViewModel @Inject constructor(active: ActiveProfile, settingsRepo:
 @Composable
 fun InsightsScreen(contentPadding: PaddingValues, onReport: () -> Unit, vm: InsightsViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    InsightsContent(ui, contentPadding, onReport, vm::setRange)
+}
+
+@Composable
+fun InsightsContent(ui: InsightsUi, contentPadding: PaddingValues, onReport: () -> Unit, onRange: (InsightRange) -> Unit) {
     val c = Bp.colors
     var showPulse by remember { mutableStateOf(false) }
     val s = ui.summary
@@ -119,7 +124,7 @@ fun InsightsScreen(contentPadding: PaddingValues, onReport: () -> Unit, vm: Insi
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    SlidingPills(InsightRange.entries, ui.range, vm::setRange, { it.label })
+                    SlidingPills(InsightRange.entries, ui.range, onRange, { it.label })
                 }
             }
         }

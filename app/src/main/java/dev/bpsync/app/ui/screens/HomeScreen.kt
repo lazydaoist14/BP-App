@@ -162,12 +162,28 @@ fun HomeScreen(
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
-    val c = Bp.colors
     LaunchedEffect(sync) { if (sync is SyncState.Done || sync is SyncState.Paired) vm.dismissLater() }
+    HomeContent(ui, sync, contentPadding, onOpenSettings, onOpenInsights, onPair, vm::select, vm::syncNow, vm::islandTap, vm::cancel)
+}
+
+@Composable
+fun HomeContent(
+    ui: HomeUi,
+    sync: SyncState,
+    contentPadding: PaddingValues,
+    onOpenSettings: () -> Unit,
+    onOpenInsights: () -> Unit,
+    onPair: () -> Unit,
+    onSelect: (ProfileEntity) -> Unit,
+    onSync: () -> Unit,
+    onIslandTap: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val c = Bp.colors
 
     PullToRefreshBox(
         isRefreshing = false,
-        onRefresh = { if (ui.settings.paired || ui.settings.demoMode) vm.syncNow() else onPair() },
+        onRefresh = { if (ui.settings.paired || ui.settings.demoMode) onSync() else onPair() },
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
@@ -188,7 +204,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             SlidingPills(
-                                options = ui.profiles, selected = ui.active!!, onSelect = vm::select, label = { it.name },
+                                options = ui.profiles, selected = ui.active!!, onSelect = onSelect, label = { it.name },
                                 leading = { Dot(Color(it.color), 8.dp) },
                             )
                         }
@@ -201,13 +217,13 @@ fun HomeScreen(
                     SyncIsland(
                         state = sync,
                         idleText = if (paired) Fmt.syncedAgo(ui.settings.lastSyncAt).let { if (it == "Tap to sync") it else "$it · Sync" } else "Pair your monitor",
-                        onClick = { if (paired) vm.islandTap() else if (sync is SyncState.Idle) onPair() else vm.islandTap() },
-                        onCancel = vm::cancel,
+                        onClick = { if (paired) onIslandTap() else if (sync is SyncState.Idle) onPair() else onIslandTap() },
+                        onCancel = onCancel,
                     )
                 }
             }
             if (ui.loaded && ui.latest == null) {
-                item(key = "empty") { EmptyHome(ui.settings.paired || ui.settings.demoMode, onPair, vm::syncNow) }
+                item(key = "empty") { EmptyHome(ui.settings.paired || ui.settings.demoMode, onPair, onSync) }
             }
             ui.latest?.let { latest ->
                 item(key = "hero-${ui.active?.id}") { HeroCard(latest, ui.active, ui.settings, Modifier.revealIn(0)) }
