@@ -62,6 +62,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import dev.bpsync.app.ui.components.ToastHost
+import dev.bpsync.app.ui.components.Toaster
 import dev.bpsync.app.ui.motion.Motion
 import dev.bpsync.app.ui.motion.pressScale
 import dev.bpsync.app.ui.screens.HistoryScreen
@@ -110,7 +112,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(): ExitTra
     slideOutHorizontally(tween(Motion.MEDIUM, easing = Motion.SmoothOut)) { it / 6 } + fadeOut(tween(Motion.FAST))
 
 @Composable
-fun AppNav(onboarded: Boolean, unseen: Int, onHistorySeen: () -> Unit) {
+fun AppNav(onboarded: Boolean, unseen: Int, onHistorySeen: () -> Unit, toaster: Toaster) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -167,6 +169,9 @@ fun AppNav(onboarded: Boolean, unseen: Int, onHistorySeen: () -> Unit) {
         ) {
             TabBar(Tab.entries.firstOrNull { it.route == route } ?: Tab.HOME, unseen, ::goTab)
         }
+
+        val toastLift by androidx.compose.animation.core.animateDpAsState(when { route == Tab.HISTORY.route -> 164.dp; showBar -> 88.dp; else -> 16.dp }, Motion.smooth(Motion.MEDIUM), label = "toastLift")
+        ToastHost(toaster, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = toastLift))
     }
 }
 

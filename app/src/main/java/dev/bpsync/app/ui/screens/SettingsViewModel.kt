@@ -14,12 +14,11 @@ import dev.bpsync.app.export.BackupPairing
 import dev.bpsync.app.export.CsvCodec
 import dev.bpsync.app.sync.SyncLog
 import dev.bpsync.app.sync.SyncManager
+import dev.bpsync.app.ui.components.Toaster
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,13 +46,15 @@ class SettingsViewModel @Inject constructor(
     private val sync: SyncManager,
     private val log: SyncLog,
     private val active: ActiveProfile,
+    private val toaster: Toaster,
 ) : ViewModel() {
     val ui: StateFlow<SettingsUi> = combine(settingsRepo.settings, repo.profilesFlow, repo.countFlow) { s, p, n -> SettingsUi(s, p, n) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUi())
 
-    private val _messages = Channel<String>(Channel.BUFFERED)
-    val messages = _messages.receiveAsFlow()
-    private fun say(m: String) { _messages.trySend(m) }
+    private fun say(m: String) = toaster.show(m)
+    private fun ok(m: String) = toaster.success(m)
+    private fun fail(m: String) = toaster.error(m)
+    fun error(m: String) = fail(m)
 
     fun update(t: (Settings) -> Settings) = viewModelScope.launch { settingsRepo.update(t) }
 
@@ -65,10 +66,10 @@ class SettingsViewModel @Inject constructor(
 
     fun importKey(address: String, hex: String) {
         val clean = hex.trim().lowercase()
-        if (!Regex("^[0-9a-f]{32}$").matches(clean)) { say("The key must be 32 hex characters"); return }
-        if (!Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$").matches(address.trim())) { say("The address looks like AA:BB:CC:DD:EE:FF"); return }
+        if (!Regex("^[0-9a-f]{32}$").matches(clean)) { fail("The key must be 32 hex characters"); return }
+        if (!Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$").matches(address.trim())) { fail("The address looks like AA:BB:CC:DD:EE:FF"); return }
         sync.importPairing(address.trim().uppercase(), "Monitor", clean.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
-        say("Pairing restored")
+        ok("Pairing restored")
     }
 
     fun forget() = viewModelScope.launch { sync.forget(); say("Monitor forgotten") }
@@ -86,14 +87,14 @@ class SettingsViewModel @Inject constructor(
         BackupCodec.encode(b, password)
     }
 
-    fun onBackupWritten(n: Int) = say("Backup saved · $n readings")
+    fun onBackupWritten(n: Int) = ok("Backup saved · $n readings")
 
     fun isEncrypted(bytes: ByteArray) = BackupCodec.isEncrypted(bytes)
 
     /** Returns null and reports an error if the file can't be opened. */
     suspend fun open(bytes: ByteArray, password: String?): PendingRestore? = withContext(Dispatchers.Default) {
         runCatching { PendingRestore(BackupCodec.decode(bytes, password)) }
-            .onFailure { say(it.message ?: "Couldn't read the backup") }
+            .onFailure { fail(it.message ?: "Couldn't read the backup") }
             .getOrNull()
     }
 
@@ -109,7 +110,7 @@ class SettingsViewModel @Inject constructor(
         if (restorePairing) p.backup.pairing?.let { pr ->
             sync.importPairing(pr.deviceAddress, pr.deviceName, pr.keyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
         }
-        say(if (replace) "Restored · $added readings" else "Merged · $added new readings")
+        ok(if (replace) "Restored · $added readings" else "Merged · $added new readings")
     }
 
     // ---- CSV ----
@@ -125,8 +126,8 @@ class SettingsViewModel @Inject constructor(
             val existing = repo.allReadings().map { it.profileId to it.measuredAt }.toHashSet()
             val fresh = res.rows.filter { (it.profileId to it.measuredAt) !in existing }
             val added = repo.insertImported(fresh)
-            say("Imported $added readings" + if (res.skipped > 0) " · ${res.skipped} rows skipped" else "")
-        }.onFailure { say(it.message ?: "Couldn't import that file") }
+            ok("Imported $added readings" + if (res.skipped > 0) " · ${res.skipped} rows skipped" else "")
+        }.onFailure { fail(it.message ?: "Couldn't import that file") }
     }
 
     fun debugLog(): ByteArray = log.export().ifEmpty { "No syncs logged yet." }.toByteArray()

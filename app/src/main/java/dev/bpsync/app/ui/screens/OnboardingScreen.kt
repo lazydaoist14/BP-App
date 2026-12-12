@@ -58,6 +58,7 @@ import dev.bpsync.app.ui.components.PillButton
 import dev.bpsync.app.ui.motion.Motion
 import dev.bpsync.app.ui.motion.TextReveal
 import dev.bpsync.app.ui.motion.driftingGradient
+import dev.bpsync.app.ui.motion.rememberEntrance
 import dev.bpsync.app.ui.theme.Bp
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -83,11 +84,16 @@ private val pages = listOf(
 
 @Composable
 fun OnboardingScreen(onPair: () -> Unit, onDemo: () -> Unit, vm: OnboardingViewModel = hiltViewModel()) {
-    val pager = rememberPagerState { pages.size }
+    OnboardingContent(onPair = { vm.finish(false, onPair) }, onDemo = { vm.finish(true, onDemo) })
+}
+
+@Composable
+fun OnboardingContent(onPair: () -> Unit, onDemo: () -> Unit, initialPage: Int = 0) {
+    val pager = rememberPagerState(initialPage) { pages.size }
     val scope = rememberCoroutineScope()
     val c = Bp.colors
 
-    Box(Modifier.fillMaxSize().driftingGradient(listOf(c.sys.copy(alpha = 0.35f), c.dia.copy(alpha = 0.3f), c.pulse.copy(alpha = 0.3f)), MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().driftingGradient(listOf(c.sys.copy(alpha = 0.28f), c.pulse.copy(alpha = 0.26f), c.dia.copy(alpha = 0.3f)), MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
             HorizontalPager(pager, Modifier.weight(1f)) { i ->
                 val offset = (pager.currentPage - i + pager.currentPageOffsetFraction).absoluteValue
@@ -127,8 +133,8 @@ fun OnboardingScreen(onPair: () -> Unit, onDemo: () -> Unit, vm: OnboardingViewM
                 PillButton("Next", { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, Modifier.fillMaxWidth())
                 TextButton(onClick = { scope.launch { pager.animateScrollToPage(pages.size - 1) } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip") }
             } else {
-                PillButton("Pair my monitor", { vm.finish(false, onPair) }, Modifier.fillMaxWidth())
-                TextButton(onClick = { vm.finish(true, onDemo) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Try it with a demo monitor") }
+                PillButton("Pair my monitor", onPair, Modifier.fillMaxWidth())
+                TextButton(onClick = onDemo, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Try it with a demo monitor") }
             }
         }
     }
@@ -137,8 +143,7 @@ fun OnboardingScreen(onPair: () -> Unit, onDemo: () -> Unit, vm: OnboardingViewM
 @Composable
 private fun PulseArt(modifier: Modifier) {
     val c = Bp.colors
-    val draw = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { draw.animateTo(1f, tween(1400, easing = Motion.SmoothOut)) }
+    val draw = rememberEntrance(tween(1400, easing = Motion.SmoothOut))
     val t = rememberInfiniteTransition(label = "pulse")
     val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "phase")
     Canvas(modifier) {
@@ -166,8 +171,7 @@ private fun LockArt(modifier: Modifier) {
     val c = Bp.colors
     val t = rememberInfiniteTransition(label = "lock")
     val bob by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing)), label = "bob")
-    val close = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { close.animateTo(1f, tween(900, 300, Motion.Bounce)) }
+    val close = rememberEntrance(tween(900, 300, Motion.Bounce))
     Canvas(modifier.graphicsLayer { translationY = sin(bob * 2 * Math.PI).toFloat() * 8.dp.toPx() }) {
         val w = size.width; val h = size.height
         val bodyW = w * 0.62f; val bodyH = h * 0.46f
@@ -188,8 +192,7 @@ private fun LockArt(modifier: Modifier) {
 @Composable
 private fun BarsArt(modifier: Modifier) {
     val c = Bp.colors
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, tween(1100, easing = Motion.SmoothOut)) }
+    val grow = rememberEntrance(tween(1100, easing = Motion.SmoothOut))
     val heights = listOf(0.55f, 0.72f, 0.48f, 0.8f, 0.62f, 0.9f, 0.68f)
     Canvas(modifier) {
         val n = heights.size
@@ -204,5 +207,3 @@ private fun BarsArt(modifier: Modifier) {
     }
 }
 
-@Suppress("unused")
-private val s = Modifier.size(1.dp)

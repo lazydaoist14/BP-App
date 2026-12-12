@@ -8,7 +8,8 @@ A reliable, local-first replacement for the Omron Connect app for the **Omron HE
 |---|---|
 | Web app (`web/index.html`) | ✅ Working. Pairs and syncs on a Samsung Galaxy S24 in Chrome. |
 | Protocol spec (`docs/PROTOCOL.md`) | ✅ Complete for readout, pairing, time sync and the unread counter |
-| Native Android app | 📋 Planned. See `docs/ANDROID_APP_PLAN.md`. |
+| Protocol library (`core/omron`) | ✅ Pure Kotlin, tested against a fake monitor |
+| Native Android app (`app/`) | 🧪 Builds and passes tests; BLE not yet tried on hardware |
 
 ## Repository layout
 
@@ -18,7 +19,28 @@ CLAUDE.md                  context for AI coding assistants working on the proje
 docs/PROTOCOL.md           BLE protocol: UUIDs, packets, EEPROM map, record format, flows
 docs/ANDROID_APP_PLAN.md   architecture, features, data model, milestones for the native app
 web/index.html             the working Web Bluetooth app (single file, no build step)
+core/omron/                pure-Kotlin protocol: packets, pairing, sync, fake monitor, tests
+app/                       Android app (Kotlin, Compose, Hilt, Room)
 ```
+
+## The Android app
+
+Build with `./gradlew :app:assembleDebug` (JDK 17+, Android SDK 35). `./gradlew test` runs the
+protocol tests, export/statistics tests and screen snapshots (`app/src/test/snapshots/images/`).
+
+- **Sync:** guided pairing; one tap reads both users' 200 slots, sets the monitor's clock and
+  de-duplicates. Demo mode simulates a monitor.
+- **Home:** latest reading, today's morning/evening status, 7- and 30-day averages, 14-day chart.
+- **History:** list or month calendar (marks per morning/evening, coloured by reference band),
+  filters, notes and tags, swipe to delete (hand-entered) or leave out of averages, with undo.
+  Hand entry uses number wheels pre-set to your last reading.
+- **Insights:** averages, morning vs evening, band distribution, time of day, variability.
+- **Reports:** A4 PDF for a doctor (summary, daily chart, weekly table, every reading), CSV.
+- **Reminders:** morning and evening notifications, skipped once everyone has measured.
+- **Backup:** JSON backup, optionally encrypted with a password; restore by merge or replace.
+
+Motion follows published timings from transitions.dev, beUI and affectUI, re-implemented in
+Compose (see `app/src/main/java/dev/bpsync/app/ui/motion/Motion.kt`).
 
 ## The web app
 

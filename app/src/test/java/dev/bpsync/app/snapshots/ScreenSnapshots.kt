@@ -2,6 +2,11 @@ package dev.bpsync.app.snapshots
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,11 +37,21 @@ import dev.bpsync.app.stats.BpStats
 import dev.bpsync.app.sync.DemoMonitor
 import dev.bpsync.app.sync.SyncState
 import dev.bpsync.app.ui.components.SyncIsland
+import dev.bpsync.app.ui.theme.Bp
+import dev.bpsync.app.ui.components.Toaster
+import dev.bpsync.app.ui.components.ToastCard
+import dev.bpsync.app.ui.components.WheelPicker
 import dev.bpsync.app.ui.screens.HistoryContent
 import dev.bpsync.app.ui.screens.HistoryFilter
+import dev.bpsync.app.ui.screens.HistoryMode
 import dev.bpsync.app.ui.screens.HistoryUi
 import dev.bpsync.app.ui.screens.HomeContent
 import dev.bpsync.app.ui.screens.HomeUi
+import dev.bpsync.app.ui.screens.OnboardingContent
+import dev.bpsync.app.ui.screens.ReportForm
+import dev.bpsync.app.ui.screens.ReportState
+import dev.bpsync.app.ui.screens.ReportsContent
+import dev.bpsync.app.ui.screens.ReportsUi
 import dev.bpsync.app.ui.screens.InsightRange
 import dev.bpsync.app.ui.screens.InsightsContent
 import dev.bpsync.app.ui.screens.InsightsUi
@@ -47,6 +62,13 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+
+/** File pickers and permission prompts do nothing in snapshots. */
+private object NoResults : ActivityResultRegistryOwner {
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {}
+    }
+}
 
 /** Renders key screens with demo data so the design can be reviewed without a device. */
 class ScreenSnapshots {
@@ -82,12 +104,13 @@ class ScreenSnapshots {
         spark7 = BpStats.since(readings, 7, now).reversed().map { it.systolic }.takeLast(20),
         spark30 = BpStats.daily(BpStats.since(readings, 30, now)).map { it.sys.toInt() },
         days14 = BpStats.daily(BpStats.since(readings, 14, now)), total = readings.size, settings = settings,
+        today = readings.filter { it.measuredAt.toLocalDate() == now.toLocalDate() },
     )
 
     @Composable
     private fun Themed(dark: Boolean = false, content: @Composable () -> Unit) {
         // Paparazzi never advances the frame clock, so entrance animations must start finished.
-        CompositionLocalProvider(LocalInspectionMode provides true) {
+        CompositionLocalProvider(LocalInspectionMode provides true, LocalActivityResultRegistryOwner provides NoResults) {
             BpTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
             }
@@ -122,11 +145,49 @@ class ScreenSnapshots {
         }
     }
 
+    @Test fun components() = paparazzi.snapshot {
+        Themed {
+            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WheelPicker(60..260, 128, {}, Modifier.weight(1f), color = Bp.colors.sys)
+                    WheelPicker(30..200, 82, {}, Modifier.weight(1f), color = Bp.colors.dia)
+                    WheelPicker(30..220, 68, {}, Modifier.weight(1f), color = Bp.colors.pulse)
+                }
+                ToastCard(Toaster.Toast(1, "Reading 128/82 deleted", Toaster.Kind.INFO, "Undo", null, 0))
+                ToastCard(Toaster.Toast(2, "Backup saved · 214 readings", Toaster.Kind.SUCCESS, null, null, 0))
+                ToastCard(Toaster.Toast(3, "Couldn't read the backup: wrong password", Toaster.Kind.ERROR, null, null, 0))
+            }
+        }
+    }
+
+    @Test fun reports() = paparazzi.snapshot {
+        Themed {
+            val sel = BpStats.between(readings, LocalDate.now().minusDays(29), LocalDate.now())
+            ReportsContent(
+                ReportsUi(profiles, profiles[0], ReportForm(), LocalDate.now().minusDays(29) to LocalDate.now(), sel, settings, ReportState.Idle),
+                PaddingValues(), {}, {}, {}, { "" to ByteArray(0) },
+            )
+        }
+    }
+
+    @Test fun onboarding() = paparazzi.snapshot {
+        Themed { OnboardingContent({}, {}, initialPage = 2) }
+    }
+
     @Test fun history() = paparazzi.snapshot {
         Themed {
             HistoryContent(
                 HistoryUi(readings.groupBy { it.measuredAt.toLocalDate() }.toList(), HistoryFilter.ALL, settings, 1, readings.size),
-                PaddingValues(), {}, {}, {}, { _, _, _, _, _ -> },
+                PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> },
+            )
+        }
+    }
+
+    @Test fun history_month() = paparazzi.snapshot {
+        Themed {
+            HistoryContent(
+                HistoryUi(readings.groupBy { it.measuredAt.toLocalDate() }.toList(), HistoryFilter.ALL, settings, 1, readings.size, readings.first()),
+                PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> }, initialMode = HistoryMode.MONTH,
             )
         }
     }

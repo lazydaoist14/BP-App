@@ -54,6 +54,7 @@ class MainViewModel @Inject constructor(
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    @javax.inject.Inject lateinit var toaster: dev.bpsync.app.ui.components.Toaster
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { vm.settings.value == null }
@@ -64,7 +65,9 @@ class MainActivity : ComponentActivity() {
             val unseen by vm.unseen.collectAsStateWithLifecycle()
             val settings = s ?: return@setContent
             BpTheme(settings.themeMode, settings.dynamicColor) {
-                AppNav(onboarded = settings.onboarded, unseen = unseen, onHistorySeen = vm::historySeen)
+                androidx.compose.runtime.CompositionLocalProvider(dev.bpsync.app.ui.components.LocalToaster provides toaster) {
+                    AppNav(onboarded = settings.onboarded, unseen = unseen, onHistorySeen = vm::historySeen, toaster = toaster)
+                }
             }
         }
     }

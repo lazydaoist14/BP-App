@@ -1,12 +1,34 @@
 package dev.bpsync.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import dev.bpsync.app.ui.components.MonthCalendar
+import dev.bpsync.app.ui.components.Toaster
+import dev.bpsync.app.ui.components.WheelPicker
+import java.time.YearMonth
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -102,6 +124,8 @@ data class HistoryUi(
     val settings: Settings = Settings(),
     val activeProfileId: Long? = null,
     val count: Int = 0,
+    /** Newest reading of the active person regardless of filter; seeds the add sheet. */
+    val latest: ReadingEntity? = null,
 )
 
 @HiltViewModel
@@ -109,6 +133,7 @@ class HistoryViewModel @Inject constructor(
     private val active: ActiveProfile,
     private val repo: ReadingRepository,
     settingsRepo: SettingsRepository,
+    private val toaster: Toaster,
 ) : ViewModel() {
     private val filter = MutableStateFlow(HistoryFilter.ALL)
 
@@ -122,14 +147,31 @@ class HistoryViewModel @Inject constructor(
                 HistoryFilter.NOTES -> !it.note.isNullOrBlank() || !it.tags.isNullOrBlank()
             }
         }
-        HistoryUi(filtered.groupBy { it.measuredAt.toLocalDate() }.toList(), f, s, p?.id, filtered.size)
+        HistoryUi(filtered.groupBy { it.measuredAt.toLocalDate() }.toList(), f, s, p?.id, filtered.size, rs.firstOrNull())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUi())
 
     fun setFilter(f: HistoryFilter) { filter.value = f }
-    fun save(r: ReadingEntity) = viewModelScope.launch { repo.update(r) }
-    fun delete(r: ReadingEntity) = viewModelScope.launch { repo.delete(r) }
+    fun save(r: ReadingEntity) = viewModelScope.launch { repo.update(r); toaster.success("Saved") }
+
+    fun delete(r: ReadingEntity) = viewModelScope.launch {
+        repo.delete(r)
+        toaster.show("Reading ${r.systolic}/${r.diastolic} deleted", action = "Undo") {
+            viewModelScope.launch { repo.insertImported(listOf(r)) }
+        }
+    }
+
+    /** Readings from the monitor come back on the next sync, so they're left out of averages instead of deleted. */
+    fun toggleExcluded(r: ReadingEntity) = viewModelScope.launch {
+        repo.update(r.copy(excluded = !r.excluded))
+        toaster.show(if (r.excluded) "Back in averages" else "Left out of averages", action = "Undo") {
+            viewModelScope.launch { repo.update(r) }
+        }
+    }
+
     fun addManual(time: LocalDateTime, sys: Int, dia: Int, pulse: Int, note: String?) = viewModelScope.launch {
-        ui.value.activeProfileId?.let { repo.addManual(it, time, sys, dia, pulse, note) }
+        val id = ui.value.activeProfileId ?: return@launch
+        if (repo.addManual(id, time, sys, dia, pulse, note)) toaster.success("Added $sys/$dia")
+        else toaster.error("There's already a reading at that minute")
     }
 }
 
@@ -138,8 +180,10 @@ val SUGGESTED_TAGS = listOf("after coffee", "after exercise", "stressed", "relax
 @Composable
 fun HistoryScreen(contentPadding: PaddingValues, vm: HistoryViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    HistoryContent(ui, contentPadding, vm::setFilter, vm::save, vm::delete, vm::addManual)
+    HistoryContent(ui, contentPadding, vm::setFilter, vm::save, vm::delete, vm::toggleExcluded, vm::addManual)
 }
+
+enum class HistoryMode(val label: String) { LIST("List"), MONTH("Month") }
 
 @Composable
 fun HistoryContent(
@@ -148,13 +192,30 @@ fun HistoryContent(
     onFilter: (HistoryFilter) -> Unit,
     onSave: (ReadingEntity) -> Unit,
     onDelete: (ReadingEntity) -> Unit,
+    onToggleExcluded: (ReadingEntity) -> Unit,
     onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit,
+    initialMode: HistoryMode = HistoryMode.LIST,
 ) {
     var open by remember { mutableStateOf<ReadingEntity?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(initialMode) }
+    var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
+    var selectedDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val c = Bp.colors
 
+    val byDay = remember(ui.days) { ui.days.toMap() }
     val order = remember(ui.days) { ui.days.flatMap { it.second }.withIndex().associate { it.value.id to it.index } }
+    // In month view, default to the newest day with readings in the shown month.
+    val day = selectedDay?.takeIf { YearMonth.from(it) == month }
+        ?: ui.days.firstOrNull { YearMonth.from(it.first) == month }?.first
+
+    @Composable
+    fun Row(r: ReadingEntity) {
+        SwipeReading(
+            r, ui.settings, Modifier.revealIn(order[r.id] ?: 0, duration = 500, stagger = 30),
+            onOpen = { open = r }, onDelete = onDelete, onToggleExcluded = onToggleExcluded,
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -163,42 +224,55 @@ fun HistoryContent(
         ) {
             item(key = "head") {
                 Column(Modifier.statusBarsPadding().padding(top = 16.dp, bottom = 12.dp)) {
-                    Text("History", style = MaterialTheme.typography.headlineMedium)
-                    Text("${ui.count} readings", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("History", style = MaterialTheme.typography.headlineMedium)
+                            Text("${ui.count} readings", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                        }
+                        SlidingPills(HistoryMode.entries, mode, { mode = it }, { it.label })
+                    }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    androidx.compose.foundation.layout.Row(Modifier.horizontalScroll(rememberScrollState())) {
                         SlidingPills(HistoryFilter.entries, ui.filter, onFilter, { it.label })
                     }
                 }
             }
-            if (ui.days.isEmpty()) {
-                item(key = "empty") {
-                    Text(
-                        if (ui.filter == HistoryFilter.ALL) "Nothing here yet. Sync your monitor, or add a reading with +." else "No readings match this filter.",
-                        color = c.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 40.dp),
-                    )
+            if (mode == HistoryMode.MONTH) {
+                item(key = "calendar") {
+                    BpCard(Modifier.fillMaxWidth().animateItem().revealIn(0), padding = PaddingValues(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 14.dp)) {
+                        MonthCalendar(month, byDay, ui.settings, day, { selectedDay = it }, { month = it; selectedDay = null }, Modifier.padding(end = 8.dp))
+                        Spacer(Modifier.height(10.dp))
+                        CalendarLegend()
+                    }
                 }
-            }
-            ui.days.forEach { (day, list) ->
-                stickyHeader(key = "d-$day") {
-                    Row(
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(Fmt.dayLabel(day), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        val incl = list.filter { !it.excluded }
-                        if (incl.size > 1) {
-                            Text(
-                                "avg ${incl.map { it.systolic }.average().toInt()}/${incl.map { it.diastolic }.average().toInt()}",
-                                style = MaterialTheme.typography.labelMedium, color = c.muted,
-                            )
-                        }
+                item(key = "day-head") {
+                    DayHeader(day ?: month.atDay(1), day?.let { byDay[it] }.orEmpty(), Modifier.animateItem().padding(top = 8.dp), showAvg = day != null)
+                }
+                val list = day?.let { byDay[it] }.orEmpty()
+                if (list.isEmpty()) {
+                    item(key = "day-empty") {
+                        EmptyState(
+                            if (day == null) "No readings this month" else "Nothing on this day",
+                            if (ui.filter == HistoryFilter.ALL) "Tap + to add one by hand." else "Try a different filter.",
+                            Modifier.animateItem(),
+                        )
                     }
                 }
                 items(list, key = { it.id }) { r ->
-                    val i = order[r.id] ?: 0
-                    ReadingRow(r, ui.settings, Modifier.animateItem().revealIn(i, duration = 500, stagger = 30)) { open = r }
-                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.animateItem()) { Row(r); Spacer(Modifier.height(8.dp)) }
+                }
+            } else {
+                if (ui.days.isEmpty()) {
+                    item(key = "empty") {
+                        if (ui.filter == HistoryFilter.ALL) EmptyState("Nothing here yet", "Sync your monitor from Home, or add a reading with +.")
+                        else EmptyState("No readings match", "Try a different filter.")
+                    }
+                }
+                ui.days.forEach { (d, list) ->
+                    stickyHeader(key = "d-$d") { DayHeader(d, list, Modifier.background(MaterialTheme.colorScheme.background)) }
+                    items(list, key = { it.id }) { r ->
+                        Column(Modifier.animateItem()) { Row(r); Spacer(Modifier.height(8.dp)) }
+                    }
                 }
             }
         }
@@ -218,8 +292,125 @@ fun HistoryContent(
         ) { Icon(Icons.Rounded.Add, "Add reading", tint = MaterialTheme.colorScheme.onPrimary) }
     }
 
-    open?.let { r -> ReadingSheet(r, ui.settings, onDismiss = { open = null }, onSave = { onSave(it); open = null }, onDelete = { onDelete(it); open = null }) }
-    if (adding) AddReadingSheet(onDismiss = { adding = false }) { t, s, d, p, n -> onAdd(t, s, d, p, n); adding = false }
+    open?.let { r ->
+        ReadingSheet(
+            r, ui.settings, onDismiss = { open = null }, onSave = { onSave(it); open = null },
+            onDelete = { onDelete(it); open = null },
+        )
+    }
+    if (adding) {
+        AddReadingSheet(ui.latest, ui.settings, initialDate = if (mode == HistoryMode.MONTH) day else null, onDismiss = { adding = false }) { t, s, d, p, n ->
+            onAdd(t, s, d, p, n); adding = false
+        }
+    }
+}
+
+@Composable
+private fun DayHeader(day: LocalDate, list: List<ReadingEntity>, modifier: Modifier = Modifier, showAvg: Boolean = true) {
+    androidx.compose.foundation.layout.Row(modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(Fmt.dayLabel(day), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        val incl = list.filter { !it.excluded }
+        if (showAvg && incl.size > 1) {
+            Text(
+                "avg ${incl.map { it.systolic }.average().toInt()}/${incl.map { it.diastolic }.average().toInt()}",
+                style = MaterialTheme.typography.labelMedium, color = Bp.colors.muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarLegend() {
+    val c = Bp.colors
+    androidx.compose.foundation.layout.Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(c.muted, 7.dp); Spacer(Modifier.width(4.dp))
+        Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, c.border, androidx.compose.foundation.shape.CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text("Morning, evening · colour = reference band · ring = none", style = MaterialTheme.typography.labelSmall, color = c.muted)
+    }
+}
+
+/**
+ * A reading row with one swipe action (end to start). Hand-entered readings delete with
+ * transitions.dev's "smoky dissolve" (blur up, drift, fade) and can be undone from the toast.
+ * Monitor readings would come back on the next sync, so for them the swipe toggles
+ * "leave out of averages".
+ */
+@Composable
+private fun SwipeReading(
+    r: ReadingEntity,
+    s: Settings,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    onDelete: (ReadingEntity) -> Unit,
+    onToggleExcluded: (ReadingEntity) -> Unit,
+) {
+    val c = Bp.colors
+    val manual = r.source != "ble"
+    val scope = rememberCoroutineScope()
+    val dissolve = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            if (v == SwipeToDismissBoxValue.EndToStart) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (manual) scope.launch {
+                    dissolve.animateTo(1f, tween(Motion.SLOW, easing = Motion.SmoothOut))
+                    onDelete(r)
+                } else onToggleExcluded(r)
+            }
+            false
+        },
+        positionalThreshold = { it * 0.4f },
+    )
+    val actionColor = if (manual) c.danger else c.muted
+    SwipeToDismissBox(
+        state,
+        modifier = modifier.graphicsLayer {
+            val p = dissolve.value
+            alpha = 1f - p
+            scaleX = 1f + 0.04f * p; scaleY = scaleX
+            translationY = -with(density) { Motion.DistanceSmall.toPx() } * p
+            val b = with(density) { Motion.BlurLarge.toPx() } * p
+            renderEffect = if (b > 0.5f && android.os.Build.VERSION.SDK_INT >= 31) androidx.compose.ui.graphics.BlurEffect(b, b, androidx.compose.ui.graphics.TileMode.Decal) else null
+        },
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            val shown = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))
+                    .background(if (shown) actionColor.copy(alpha = 0.14f) else Color.Transparent)
+                    .padding(horizontal = 22.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                if (shown) androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when { manual -> "Delete"; r.excluded -> "Include"; else -> "Leave out" },
+                        color = actionColor, style = MaterialTheme.typography.labelLarge,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        when { manual -> Icons.Rounded.DeleteOutline; r.excluded -> Icons.Rounded.Visibility; else -> Icons.Rounded.VisibilityOff },
+                        null, tint = actionColor,
+                    )
+                }
+            }
+        },
+    ) { ReadingRow(r, s, Modifier, onOpen) }
+}
+
+@Composable
+fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Bp.colors.card),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.AutoMirrored.Rounded.EventNote, null, tint = Bp.colors.muted) }
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Bp.colors.muted, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -242,8 +433,8 @@ private fun ReadingRow(r: ReadingEntity, s: Settings, modifier: Modifier, onClic
                 Text("${r.pulse} bpm", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(bottom = 3.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (r.irregularHeartbeat) Dot(c.warning, 8.dp)
-                if (r.bodyMovement) Dot(c.muted, 8.dp)
+                if (r.irregularHeartbeat) Icon(Icons.Rounded.MonitorHeart, "Irregular heartbeat", tint = c.warning, modifier = Modifier.size(18.dp))
+                if (r.bodyMovement) Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, "Body movement", tint = c.muted, modifier = Modifier.size(18.dp))
                 if (!r.note.isNullOrBlank() || !r.tags.isNullOrBlank()) Icon(Icons.Rounded.EditNote, null, tint = c.muted, modifier = Modifier.size(18.dp))
                 if (r.excluded) Icon(Icons.Rounded.VisibilityOff, null, tint = c.muted, modifier = Modifier.size(16.dp))
             }
@@ -346,55 +537,67 @@ private fun MiniStat(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun AddReadingSheet(onDismiss: () -> Unit, onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit) {
+private fun AddReadingSheet(
+    last: ReadingEntity?,
+    settings: Settings,
+    initialDate: LocalDate?,
+    onDismiss: () -> Unit,
+    onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit,
+) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var sys by remember { mutableStateOf("") }
-    var dia by remember { mutableStateOf("") }
-    var pulse by remember { mutableStateOf("") }
+    val c = Bp.colors
+    // Start the wheels at the last reading so a typical entry is a few flicks.
+    var sys by remember { mutableIntStateOf(last?.systolic ?: 120) }
+    var dia by remember { mutableIntStateOf(last?.diastolic ?: 80) }
+    var pulse by remember { mutableIntStateOf(last?.pulse?.takeIf { it > 0 } ?: 70) }
     var note by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(LocalDate.now()) }
+    var date by remember { mutableStateOf(initialDate ?: LocalDate.now()) }
     var time by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0)) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var errorKey by remember { mutableStateOf(0) }
+    var errorKey by remember { mutableIntStateOf(0) }
+    val band = settings.guideline.bands.getOrNull(settings.guideline.classify(sys, dia))
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("Add a reading", style = MaterialTheme.typography.headlineSmall)
-            Text("For a reading from another device or a clinic.", style = MaterialTheme.typography.bodyMedium, color = Bp.colors.muted)
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.shake(if (error != null) errorKey else null)) {
-                listOf(Triple("SYS", sys) { v: String -> sys = v }, Triple("DIA", dia) { v: String -> dia = v }, Triple("Pulse", pulse) { v: String -> pulse = v })
-                    .forEach { (label, value, set) ->
-                        OutlinedTextField(
-                            value, { set(it.filter(Char::isDigit).take(3)); error = null }, label = { Text(label) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(16.dp),
-                            textStyle = MaterialTheme.typography.titleLarge,
-                        )
-                    }
+            Text("From another device or a clinic visit.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+            Spacer(Modifier.height(16.dp))
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.shake(if (error != null) errorKey else null),
+            ) {
+                WheelColumn("SYS", "mmHg", 60..260, sys, c.sys, Modifier.weight(1f)) { sys = it; error = null }
+                WheelColumn("DIA", "mmHg", 30..200, dia, c.dia, Modifier.weight(1f)) { dia = it; error = null }
+                WheelColumn("PULSE", "bpm", 30..220, pulse, c.pulse, Modifier.weight(1f)) { pulse = it }
             }
-            AnimatedVisibility(error != null, enter = fadeIn(tween(Motion.QUICK)) + scaleIn(initialScale = 0.96f), exit = fadeOut(tween(Motion.MICRO)) + scaleOut(targetScale = 0.96f)) {
-                Text(error ?: "", color = Bp.colors.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.animation.AnimatedContent(
+                    band, contentKey = { it?.name },
+                    transitionSpec = { fadeIn(tween(Motion.QUICK)) togetherWith fadeOut(tween(Motion.MICRO)) }, label = "band",
+                ) { b -> if (b != null) FlagChip(b.name, Color(b.color)) else Spacer(Modifier.height(1.dp)) }
+                Spacer(Modifier.weight(1f))
+                AnimatedVisibility(error != null, enter = fadeIn(tween(Motion.QUICK)) + scaleIn(initialScale = 0.96f), exit = fadeOut(tween(Motion.MICRO)) + scaleOut(targetScale = 0.96f)) {
+                    Text(error ?: "", color = c.danger, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TagChip(date.format(Fmt.shortDay), onClick = { pickDate = true })
                 TagChip(time.format(Fmt.time), onClick = { pickTime = true })
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true)
             Spacer(Modifier.height(20.dp))
-            PillButton("Add reading", modifier = Modifier.fillMaxWidth(), onClick = {
-                val s = sys.toIntOrNull(); val d = dia.toIntOrNull(); val p = pulse.toIntOrNull() ?: 0
+            PillButton("Add $sys/$dia", modifier = Modifier.fillMaxWidth(), onClick = {
                 error = when {
-                    s == null || d == null -> "Enter systolic and diastolic."
-                    s !in 60..260 || d !in 30..200 -> "Those values look out of range."
-                    d >= s -> "Diastolic should be lower than systolic."
+                    dia >= sys -> "Diastolic should be lower than systolic"
+                    LocalDateTime.of(date, time).isAfter(LocalDateTime.now().plusMinutes(1)) -> "That time is in the future"
                     else -> null
                 }
-                if (error != null) errorKey++ else onAdd(LocalDateTime.of(date, time), s!!, d!!, p, note)
+                if (error != null) errorKey++ else onAdd(LocalDateTime.of(date, time), sys, dia, pulse, note.trim().ifEmpty { null })
             })
         }
     }
@@ -418,5 +621,15 @@ private fun AddReadingSheet(onDismiss: () -> Unit, onAdd: (LocalDateTime, Int, I
             confirmButton = { TextButton(onClick = { time = LocalTime.of(st.hour, st.minute); pickTime = false }) { Text("OK") } },
             text = { TimePicker(st) },
         )
+    }
+}
+
+@Composable
+private fun WheelColumn(label: String, unit: String, range: IntRange, value: Int, color: Color, modifier: Modifier, onValue: (Int) -> Unit) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Eyebrow(label, color = color)
+        Spacer(Modifier.height(4.dp))
+        WheelPicker(range, value, onValue, Modifier.fillMaxWidth(), label = label, color = color)
+        Text(unit, style = MaterialTheme.typography.labelSmall, color = Bp.colors.muted)
     }
 }

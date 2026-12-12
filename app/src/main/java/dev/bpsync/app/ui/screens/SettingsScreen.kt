@@ -1,5 +1,11 @@
 package dev.bpsync.app.ui.screens
 
+import dev.bpsync.app.ui.components.TagChip
+import androidx.compose.material3.Switch
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.TimePicker
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -106,8 +112,6 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
     val c = Bp.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snack = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
 
     var backupDialog by remember { mutableStateOf(false) }
     var pendingBackup by remember { mutableStateOf<ByteArray?>(null) }
@@ -119,13 +123,24 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
     var addProfile by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
+    var pickReminder by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) afterPermission?.invoke() else vm.error("Allow notifications to get reminders")
+        afterPermission = null
+    }
+    fun withNotifications(turningOn: Boolean, then: () -> Unit) {
+        val needs = turningOn && android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (needs) { afterPermission = then; notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) } else then()
+    }
 
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val bytes = pendingBackup
         if (uri != null && bytes != null) {
             runCatching { Files.write(context, uri, bytes) }
                 .onSuccess { vm.onBackupWritten(ui.total) }
-                .onFailure { scope.launch { snack.showSnackbar(it.message ?: "Couldn't save") } }
+                .onFailure { vm.error(it.message ?: "Couldn't save") }
         }
         pendingBackup = null
     }
@@ -139,7 +154,7 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
         if (uri != null) runCatching { Files.read(context, uri) }.getOrNull()?.let(vm::importCsv)
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(bottom = pad.calculateBottomPadding())
@@ -204,6 +219,21 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
                 Spacer(Modifier.height(18.dp))
                 HourRange("Morning", s.morningStart, s.morningEnd, 0, 14) { a, b -> vm.update { it.copy(morningStart = a, morningEnd = b) } }
                 HourRange("Evening", s.eveningStart, s.eveningEnd, 12, 24) { a, b -> vm.update { it.copy(eveningStart = a, eveningEnd = b) } }
+            }
+
+            // ---- Reminders ----
+            Eyebrow("Reminders", Modifier.padding(start = 4.dp, top = 6.dp))
+            BpCard(Modifier.fillMaxWidth().revealIn(3), padding = PaddingValues(6.dp)) {
+                ReminderRow(Icons.Rounded.WbSunny, "Morning reading", s.remindMorning, s.remindMorningAt,
+                    onToggle = { on -> withNotifications(on) { vm.update { it.copy(remindMorning = on) } } },
+                    onTime = { m -> pickReminder = "morning" to m })
+                ReminderRow(Icons.Rounded.Bedtime, "Evening reading", s.remindEvening, s.remindEveningAt,
+                    onToggle = { on -> withNotifications(on) { vm.update { it.copy(remindEvening = on) } } },
+                    onTime = { m -> pickReminder = "evening" to m })
+                Text(
+                    "Skipped when everyone who measured this week already has a reading in that part of the day.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
 
             // ---- Appearance ----
@@ -362,6 +392,23 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
 
+    pickReminder?.let { (which, m) ->
+        val st = rememberTimePickerState(m / 60, m % 60, is24Hour = android.text.format.DateFormat.is24HourFormat(context))
+        AlertDialog(
+            onDismissRequest = { pickReminder = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    val v = st.hour * 60 + st.minute
+                    withNotifications(true) {
+                        vm.update { if (which == "morning") it.copy(remindMorning = true, remindMorningAt = v) else it.copy(remindEvening = true, remindEveningAt = v) }
+                    }
+                    pickReminder = null
+                }) { Text("Set") }
+            },
+            dismissButton = { TextButton(onClick = { pickReminder = null }) { Text("Cancel") } },
+            text = { TimePicker(st) },
+        )
+    }
     if (confirmForget) AlertDialog(
         onDismissRequest = { confirmForget = false },
         title = { Text("Forget this monitor?") },
@@ -475,3 +522,13 @@ private fun ProfileDialog(p: ProfileEntity, onDismiss: () -> Unit, onSave: (Prof
     )
 }
 
+
+@Composable
+private fun ReminderRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, on: Boolean, minutes: Int, onToggle: (Boolean) -> Unit, onTime: (Int) -> Unit) {
+    val time = java.time.LocalTime.of(minutes / 60, minutes % 60).format(Fmt.time)
+    SettingRow(icon, title, if (on) "Every day at $time" else "Off", onClick = { onTime(minutes) }) {
+        TagChip(time, selected = on, onClick = { onTime(minutes) })
+        Spacer(Modifier.width(10.dp))
+        Switch(checked = on, onCheckedChange = onToggle)
+    }
+}

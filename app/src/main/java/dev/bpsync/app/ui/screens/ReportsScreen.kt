@@ -193,13 +193,31 @@ class ReportsViewModel @Inject constructor(
 @Composable
 fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    ReportsContent(ui, contentPadding, vm::edit, vm::select, vm::generate, vm::csv)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReportsContent(
+    ui: ReportsUi,
+    contentPadding: PaddingValues,
+    onEdit: ((ReportForm) -> ReportForm) -> Unit,
+    onSelect: (ProfileEntity) -> Unit,
+    onGenerate: () -> Unit,
+    onCsv: suspend () -> Pair<String, ByteArray>,
+) {
     val c = Bp.colors
     val context = LocalContext.current
     var pickRange by remember { mutableStateOf(false) }
+    val toaster = dev.bpsync.app.ui.components.LocalToaster.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val st = ui.state
-        if (uri != null && st is ReportState.Ready) Files.write(context, uri, st.bytes)
+        if (uri != null && st is ReportState.Ready) {
+            runCatching { Files.write(context, uri, st.bytes) }
+                .onSuccess { toaster?.success("PDF saved") }
+                .onFailure { toaster?.error(it.message ?: "Couldn't save the PDF") }
+        }
     }
 
     Column(
@@ -215,7 +233,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
 
         if (ui.profiles.size > 1 && ui.profile != null) {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                SlidingPills(ui.profiles, ui.profile!!, vm::select, { it.name }, leading = { Dot(Color(it.color), 8.dp) })
+                SlidingPills(ui.profiles, ui.profile!!, onSelect, { it.name }, leading = { Dot(Color(it.color), 8.dp) })
             }
         }
 
@@ -225,7 +243,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Period.entries.forEach { p ->
                     TagChip(p.label, selected = ui.form.period == p, color = MaterialTheme.colorScheme.secondary) {
-                        if (p == Period.CUSTOM) pickRange = true else vm.edit { it.copy(period = p) }
+                        if (p == Period.CUSTOM) pickRange = true else onEdit { it.copy(period = p) }
                     }
                 }
             }
@@ -242,9 +260,9 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
         }
 
         BpCard(Modifier.fillMaxWidth().revealIn(1), padding = PaddingValues(6.dp)) {
-            SwitchRow(Icons.Rounded.TableChart, "Weekly averages", "Morning and evening per week", ui.form.includeWeekly) { v -> vm.edit { it.copy(includeWeekly = v) } }
-            SwitchRow(Icons.Rounded.Description, "Every reading", "A table of all readings with flags and notes", ui.form.includeTable) { v -> vm.edit { it.copy(includeTable = v) } }
-            SwitchRow(Icons.Rounded.VisibilityOff, "Include left-out readings", "Readings you excluded from averages", ui.form.includeExcluded) { v -> vm.edit { it.copy(includeExcluded = v) } }
+            SwitchRow(Icons.Rounded.TableChart, "Weekly averages", "Morning and evening per week", ui.form.includeWeekly) { v -> onEdit { it.copy(includeWeekly = v) } }
+            SwitchRow(Icons.Rounded.Description, "Every reading", "A table of all readings with flags and notes", ui.form.includeTable) { v -> onEdit { it.copy(includeTable = v) } }
+            SwitchRow(Icons.Rounded.VisibilityOff, "Include left-out readings", "Readings you excluded from averages", ui.form.includeExcluded) { v -> onEdit { it.copy(includeExcluded = v) } }
         }
 
         BpCard(Modifier.fillMaxWidth().revealIn(2)) {
@@ -253,7 +271,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
             listOf(
                 "Averages, morning vs evening, highest and lowest",
                 "Variability, pulse pressure and the weekly trend",
-                "Daily chart with ${ui.settings.guideline.label.lowercase()}",
+                if (ui.settings.guideline == dev.bpsync.app.stats.Guideline.NONE) "Daily chart with highs and lows" else "Daily chart with ${ui.settings.guideline.label} reference lines",
                 "Time-of-day pattern and irregular-heartbeat count",
             ).forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
         }
@@ -270,7 +288,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
         ) { st ->
             when (st) {
                 ReportState.Idle, is ReportState.Error -> Column {
-                    PillButton("Create PDF report", vm::generate, Modifier.fillMaxWidth(), icon = Icons.Rounded.PictureAsPdf, enabled = ui.inRange.isNotEmpty())
+                    PillButton("Create PDF report", onGenerate, Modifier.fillMaxWidth(), icon = Icons.Rounded.PictureAsPdf, enabled = ui.inRange.isNotEmpty())
                     if (st is ReportState.Error) Text(st.message, color = c.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     if (ui.inRange.isEmpty()) Text("No readings in this period.", color = c.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 }
@@ -310,7 +328,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
 
         TextButton(onClick = {
             scope.launch {
-                val (name, bytes) = vm.csv()
+                val (name, bytes) = onCsv()
                 Files.shareFile(context, name, bytes, "text/csv", "Export CSV")
             }
         }, enabled = ui.inRange.isNotEmpty()) {
@@ -332,7 +350,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = hiltView
                     if (s != null && e != null) {
                         val from = Instant.ofEpochMilli(s).atZone(ZoneOffset.UTC).toLocalDate()
                         val to = Instant.ofEpochMilli(e).atZone(ZoneOffset.UTC).toLocalDate()
-                        vm.edit { it.copy(period = Period.CUSTOM, customFrom = from, customTo = to) }
+                        onEdit { it.copy(period = Period.CUSTOM, customFrom = from, customTo = to) }
                     }
                     pickRange = false
                 }) { Text("OK") }

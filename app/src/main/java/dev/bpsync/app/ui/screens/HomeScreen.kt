@@ -1,5 +1,8 @@
 package dev.bpsync.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -101,6 +104,8 @@ data class HomeUi(
     val days14: List<DayPoint> = emptyList(),
     val total: Int = 0,
     val settings: Settings = Settings(),
+    /** Today's readings for the active person, newest first. */
+    val today: List<ReadingEntity> = emptyList(),
 )
 
 @HiltViewModel
@@ -125,6 +130,7 @@ class HomeViewModel @Inject constructor(
             spark30 = BpStats.daily(r30).map { it.sys.toInt() },
             days14 = BpStats.daily(BpStats.since(rs, 14, now)),
             total = rs.size, settings = s,
+            today = rs.filter { it.measuredAt.toLocalDate() == now.toLocalDate() },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUi())
 
@@ -227,14 +233,15 @@ fun HomeContent(
             }
             ui.latest?.let { latest ->
                 item(key = "hero-${ui.active?.id}") { HeroCard(latest, ui.active, ui.settings, Modifier.revealIn(0)) }
+                item(key = "today-${ui.active?.id}") { TodayCard(ui.today, ui.settings, Modifier.revealIn(1)) }
                 item(key = "avgs-${ui.active?.id}") {
-                    Row(Modifier.fillMaxWidth().revealIn(1), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().revealIn(2), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AverageCard("7 days", ui.avg7, ui.spark7, Modifier.weight(1f))
                         AverageCard("30 days", ui.avg30, ui.spark30, Modifier.weight(1f))
                     }
                 }
                 item(key = "trend-${ui.active?.id}") {
-                    BpCard(Modifier.fillMaxWidth().revealIn(2), onClick = onOpenInsights) {
+                    BpCard(Modifier.fillMaxWidth().revealIn(3), onClick = onOpenInsights) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Last 14 days", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             Text("Insights →", style = MaterialTheme.typography.labelLarge, color = c.muted)
@@ -246,7 +253,7 @@ fun HomeContent(
                     }
                 }
             }
-            item(key = "tip") { TipCard(Modifier.revealIn(3)) }
+            item(key = "tip") { TipCard(Modifier.revealIn(4)) }
             item(key = "disclaimer") {
                 Text(
                     "BP Sync shows what your monitor recorded. It doesn't give medical advice. Talk to your doctor about your readings.",
@@ -389,3 +396,57 @@ private fun EmptyHome(paired: Boolean, onPair: () -> Unit, onSync: () -> Unit) {
 
 @Suppress("unused")
 private val linear = LinearEasing
+
+/**
+ * Today at a glance: one slot for the morning and one for the evening, each showing the
+ * reading taken in that window or what's still to do. No judgement, just whether it's done.
+ */
+@Composable
+private fun TodayCard(today: List<ReadingEntity>, s: Settings, modifier: Modifier = Modifier) {
+    val now = LocalDateTime.now()
+    val morning = today.filter { it.measuredAt.hour in s.morningStart until s.morningEnd }
+    val evening = today.filter { it.measuredAt.hour in s.eveningStart until s.eveningEnd }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TodaySlot(
+            Icons.Rounded.WbSunny, "Morning", morning,
+            when { now.hour < s.morningStart -> "Later today"; now.hour < s.morningEnd -> "Not yet"; else -> "Missed" },
+            Modifier.weight(1f),
+        )
+        TodaySlot(
+            Icons.Rounded.Bedtime, "Evening", evening,
+            if (now.hour < s.eveningStart) "From ${"%02d".format(s.eveningStart)}:00" else if (now.hour < s.eveningEnd) "Not yet" else "Missed",
+            Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun TodaySlot(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, list: List<ReadingEntity>, pending: String, modifier: Modifier) {
+    val c = Bp.colors
+    val done = list.isNotEmpty()
+    BpCard(modifier, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), radius = 20.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (done) c.success.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (done) Icons.Rounded.Check else icon, null, tint = if (done) c.success else c.muted, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted)
+                if (done) {
+                    val avgSys = list.map { it.systolic }.average().toInt()
+                    val avgDia = list.map { it.diastolic }.average().toInt()
+                    Text(
+                        "$avgSys/$avgDia" + if (list.size > 1) " ·${list.size}" else "",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                } else {
+                    Text(pending, style = MaterialTheme.typography.titleSmall, color = c.muted)
+                }
+            }
+        }
+    }
+}

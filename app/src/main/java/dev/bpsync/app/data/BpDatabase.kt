@@ -33,6 +33,10 @@ interface ReadingDao {
     @Query("SELECT * FROM readings ORDER BY measuredAt DESC")
     suspend fun all(): List<ReadingEntity>
 
+    /** measuredAt is stored as ISO-8601 text, which sorts chronologically. */
+    @Query("SELECT * FROM readings WHERE measuredAt >= :from ORDER BY measuredAt DESC")
+    suspend fun since(from: LocalDateTime): List<ReadingEntity>
+
     @Query("SELECT COUNT(*) FROM readings")
     fun observeCount(): Flow<Int>
 

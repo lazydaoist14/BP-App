@@ -280,12 +280,24 @@ fun Modifier.driftingGradient(colors: List<Color>, base: Color): Modifier = comp
             centers.forEachIndexed { i, c ->
                 val col = colors[i % colors.size]
                 drawCircle(
-                    Brush.radialGradient(listOf(col.copy(alpha = 0.55f), col.copy(alpha = 0f)), center = c, radius = size.maxDimension * 0.6f),
-                    radius = size.maxDimension * 0.6f, center = c,
+                    Brush.radialGradient(listOf(col.copy(alpha = 0.55f), col.copy(alpha = 0f)), center = c, radius = size.maxDimension * 0.5f),
+                    radius = size.maxDimension * 0.5f, center = c,
                 )
             }
         }
     }
+}
+
+/**
+ * A 0→1 entrance value that plays once on first composition. In previews and snapshots it
+ * starts finished, since no frames are advanced there.
+ */
+@Composable
+fun rememberEntrance(spec: androidx.compose.animation.core.AnimationSpec<Float>): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val inspecting = LocalInspectionMode.current
+    val a = remember { Animatable(if (inspecting) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!inspecting) a.animateTo(1f, spec) }
+    return a
 }
 
 /** A dot that breathes (status indicator). */

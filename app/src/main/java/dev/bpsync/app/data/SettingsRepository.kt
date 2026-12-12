@@ -41,6 +41,11 @@ data class Settings(
     val demoMode: Boolean = false,
     val lastSyncAt: Long = 0,
     val haptics: Boolean = true,
+    /** Measurement reminders, as minutes after midnight. */
+    val remindMorning: Boolean = false,
+    val remindMorningAt: Int = 7 * 60 + 30,
+    val remindEvening: Boolean = false,
+    val remindEveningAt: Int = 21 * 60,
 ) {
     val paired: Boolean get() = deviceAddress != null
 }
@@ -64,6 +69,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val demo = booleanPreferencesKey("demo")
         val lastSync = longPreferencesKey("last_sync")
         val haptics = booleanPreferencesKey("haptics")
+        val remindMorning = booleanPreferencesKey("remind_morning")
+        val remindMorningAt = intPreferencesKey("remind_morning_at")
+        val remindEvening = booleanPreferencesKey("remind_evening")
+        val remindEveningAt = intPreferencesKey("remind_evening_at")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { settingsFrom(it) }
@@ -90,6 +99,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             p[K.demo] = s.demoMode
             p[K.lastSync] = s.lastSyncAt
             p[K.haptics] = s.haptics
+            p[K.remindMorning] = s.remindMorning
+            p[K.remindMorningAt] = s.remindMorningAt
+            p[K.remindEvening] = s.remindEvening
+            p[K.remindEveningAt] = s.remindEveningAt
         }
     }
 
@@ -112,6 +125,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             demoMode = p[K.demo] ?: d.demoMode,
             lastSyncAt = p[K.lastSync] ?: d.lastSyncAt,
             haptics = p[K.haptics] ?: d.haptics,
+            remindMorning = p[K.remindMorning] ?: d.remindMorning,
+            remindMorningAt = p[K.remindMorningAt] ?: d.remindMorningAt,
+            remindEvening = p[K.remindEvening] ?: d.remindEvening,
+            remindEveningAt = p[K.remindEveningAt] ?: d.remindEveningAt,
         )
     }
 }
