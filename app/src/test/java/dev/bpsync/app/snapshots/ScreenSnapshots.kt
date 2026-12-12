@@ -111,6 +111,7 @@ private object NoPairing : PairingActions {
     override fun pair(hit: dev.bpsync.app.ble.ScanHit) {}
     override fun pairDemo() {}
     override fun reset() {}
+    override fun nameUsers(user1: String, user2: String) {}
 }
 
 /** Renders key screens with demo data so the design can be reviewed without a device. */
@@ -120,7 +121,7 @@ class ScreenSnapshots {
 
     private val now = LocalDateTime.now()
     private val profiles = listOf(
-        ProfileEntity(1, "Dad", 0xFFEF4E5A.toInt(), 1, targetSys = 130, targetDia = 80),
+        ProfileEntity(1, "Dad", 0xFFEF4E5A.toInt(), 1, birthYear = 1958, targetSys = 130, targetDia = 80),
         ProfileEntity(2, "Mom", 0xFF13B5C6.toInt(), 2),
     )
 
@@ -241,7 +242,7 @@ class ScreenSnapshots {
         Themed { PairingContent(emptyList(), null, SyncState.Pairing("Writing the key"), NoPairing, {}, {}, PairStep.PAIRING) }
     }
     @Test fun pairing_done() = paparazzi.snapshot {
-        Themed { PairingContent(emptyList(), null, SyncState.Paired("BLESmart_0001"), NoPairing, {}, {}, PairStep.PAIRING) }
+        Themed { PairingContent(emptyList(), null, SyncState.Paired("BLESmart_0001"), NoPairing, {}, {}, PairStep.PAIRING, names = listOf("User 1", "User 2")) }
     }
 
     @Test fun history() = paparazzi.snapshot {

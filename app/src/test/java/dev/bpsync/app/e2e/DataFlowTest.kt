@@ -181,6 +181,19 @@ class DataFlowTest {
         assertNull(alarms.peekNextScheduledAlarm())
     }
 
+    @Test fun namingUsersAfterPairingRenamesMonitorSlots() = runBlocking {
+        val vm = dev.bpsync.app.ui.screens.PairingViewModel(BleScanner(context), syncManager(), repo)
+        waitUntil { repo.allProfiles().size == 2 }
+        vm.nameUsers("  Dad ", "")
+        waitUntil { repo.allProfiles().any { it.name == "Dad" } }
+        val bySlot = repo.allProfiles().associateBy { it.userSlot }
+        assertEquals("Dad", bySlot[1]!!.name)
+        assertEquals("an empty field keeps the default", "User 2", bySlot[2]!!.name)
+        // Synced readings land on the named person.
+        syncAndWait(syncManager())
+        assertTrue(repo.listFor(bySlot[1]!!.id).isNotEmpty())
+    }
+
     private suspend fun waitUntil(check: suspend () -> Boolean) = withTimeout(5_000) {
         while (!check()) kotlinx.coroutines.delay(20)
     }

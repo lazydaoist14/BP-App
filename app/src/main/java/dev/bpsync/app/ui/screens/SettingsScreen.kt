@@ -197,7 +197,7 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
             }
 
             // ---- People ----
-            Eyebrow("People", Modifier.padding(start = 4.dp, top = 6.dp))
+            Eyebrow("People · tap to rename", Modifier.padding(start = 4.dp, top = 6.dp))
             BpCard(Modifier.fillMaxWidth().revealIn(1), padding = PaddingValues(6.dp)) {
                 ui.profiles.forEach { p ->
                     SettingRow(
@@ -512,12 +512,19 @@ private fun ProfileDialog(p: ProfileEntity, onDismiss: () -> Unit, onSave: (Prof
     var slot by remember { mutableStateOf(p.userSlot) }
     var tSys by remember { mutableStateOf(p.targetSys?.toString() ?: "") }
     var tDia by remember { mutableStateOf(p.targetDia?.toString() ?: "") }
+    var born by remember { mutableStateOf(p.birthYear?.toString() ?: "") }
+    val bornYear = born.toIntOrNull()?.takeIf { it in 1900..java.time.LocalDate.now().year }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit person") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name (shown on reports)") }, singleLine = true)
+                OutlinedTextField(
+                    born, { born = it.filter(Char::isDigit).take(4) }, label = { Text("Year of birth (optional)") }, singleLine = true,
+                    isError = born.isNotEmpty() && bornYear == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ReadingRepository.PROFILE_COLORS.forEach { col ->
                         Box(
@@ -538,8 +545,8 @@ private fun ProfileDialog(p: ProfileEntity, onDismiss: () -> Unit, onSave: (Prof
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
-                onSave(p.copy(name = name.trim(), color = color, targetSys = tSys.toIntOrNull(), targetDia = tDia.toIntOrNull()), slot)
+            TextButton(enabled = name.isNotBlank() && (born.isEmpty() || bornYear != null), onClick = {
+                onSave(p.copy(name = name.trim(), color = color, targetSys = tSys.toIntOrNull(), targetDia = tDia.toIntOrNull(), birthYear = bornYear), slot)
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

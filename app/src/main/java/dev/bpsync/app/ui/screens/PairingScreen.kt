@@ -1,5 +1,8 @@
 package dev.bpsync.app.ui.screens
 
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.layout.imePadding
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,10 +97,33 @@ interface PairingActions {
     fun pair(hit: ScanHit)
     fun pairDemo()
     fun reset()
+    /** Names the people behind the monitor's User 1 and User 2 buttons. */
+    fun nameUsers(user1: String, user2: String)
 }
 
 @HiltViewModel
-class PairingViewModel @Inject constructor(private val scanner: BleScanner, private val sync: SyncManager) : ViewModel(), PairingActions {
+class PairingViewModel @Inject constructor(
+    private val scanner: BleScanner,
+    private val sync: SyncManager,
+    private val repo: dev.bpsync.app.data.ReadingRepository,
+) : ViewModel(), PairingActions {
+    /** Current names for monitor User 1 and User 2. */
+    val names: StateFlow<List<String>> = repo.profilesFlow
+        .map { ps -> listOf(1, 2).map { slot -> ps.firstOrNull { it.userSlot == slot }?.name ?: "User $slot" } }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), listOf("User 1", "User 2"))
+
+    init { viewModelScope.launch { repo.ensureDefaultProfiles() } }
+
+    override fun nameUsers(user1: String, user2: String) {
+        viewModelScope.launch {
+            val ps = repo.ensureDefaultProfiles()
+            listOf(1 to user1, 2 to user2).forEach { (slot, n) ->
+                val name = n.trim()
+                ps.firstOrNull { it.userSlot == slot }?.takeIf { name.isNotEmpty() && it.name != name }?.let { repo.updateProfile(it.copy(name = name)) }
+            }
+        }
+    }
+
     val syncState: StateFlow<SyncState> = sync.state
     private val _hits = MutableStateFlow<List<ScanHit>>(emptyList())
     val hits: StateFlow<List<ScanHit>> = _hits.asStateFlow()
@@ -136,7 +162,8 @@ fun PairingScreen(onBack: () -> Unit, onDone: () -> Unit, vm: PairingViewModel =
     val hits by vm.hits.collectAsStateWithLifecycle()
     val scanError by vm.scanError.collectAsStateWithLifecycle()
     val sync by vm.syncState.collectAsStateWithLifecycle()
-    PairingContent(hits, scanError, sync, vm, onBack, onDone)
+    val names by vm.names.collectAsStateWithLifecycle()
+    PairingContent(hits, scanError, sync, vm, onBack, onDone, names = names)
 }
 
 @Composable
@@ -148,6 +175,7 @@ fun PairingContent(
     onBack: () -> Unit,
     onDone: () -> Unit,
     initialStep: PairStep = PairStep.INTRO,
+    names: List<String> = listOf("User 1", "User 2"),
 ) {
     var step by remember { mutableStateOf(initialStep) }
     var showAll by remember { mutableStateOf(false) }
@@ -268,7 +296,7 @@ fun PairingContent(
                 }
 
                 PairStep.PAIRING -> Column(
-                    Modifier.fillMaxSize().padding(24.dp),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -278,13 +306,35 @@ fun PairingContent(
                             Spacer(Modifier.height(24.dp))
                             TextReveal("Paired with ${st.name}", style = MaterialTheme.typography.headlineSmall)
                             Spacer(Modifier.height(8.dp))
-                            Text("From now on: measure, short-press the Bluetooth button, and sync.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                            Text("That was the only time you need to pair. From now on: measure, short-press the Bluetooth button, and tap Sync.", style = MaterialTheme.typography.bodyMedium, color = c.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(16.dp))
-                            BpCard(Modifier.fillMaxWidth().aspectRatio(1.8f)) {
+                            BpCard(Modifier.fillMaxWidth().aspectRatio(2.0f)) {
                                 MonitorIllustration(MonitorMode.SHORT_PRESS, Modifier.fillMaxSize())
                             }
-                            Spacer(Modifier.height(24.dp))
-                            PillButton("Done", onDone, Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(16.dp))
+                            // Default names start empty so typing a real name needs no deleting first.
+                            fun initial(i: Int) = names.getOrNull(i)?.takeUnless { it == "User ${i + 1}" }.orEmpty()
+                            var n1 by remember(names) { mutableStateOf(initial(0)) }
+                            var n2 by remember(names) { mutableStateOf(initial(1)) }
+                            BpCard(Modifier.fillMaxWidth().revealIn(1, baseDelay = 300)) {
+                                Text("Who uses the monitor?", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Names for the monitor's two user buttons. They appear in the app and on reports, and you can change them later in Settings.",
+                                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                androidx.compose.material3.OutlinedTextField(
+                                    n1, { n1 = it.take(40) }, label = { Text("User 1") }, placeholder = { Text("e.g. Dad") }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                androidx.compose.material3.OutlinedTextField(
+                                    n2, { n2 = it.take(40) }, label = { Text("User 2") }, placeholder = { Text("e.g. Mom, or leave empty") }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(20.dp))
+                            PillButton("Done", { vm.nameUsers(n1, n2); onDone() }, Modifier.fillMaxWidth())
                         }
                         is SyncState.Failed -> {
                             BpCard(Modifier.fillMaxWidth().shake(st.title)) {

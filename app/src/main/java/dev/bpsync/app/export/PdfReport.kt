@@ -192,13 +192,22 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
 
     private fun header(c: Canvas): Float {
         fill.color = accent
-        c.drawRoundRect(RectF(M, M, M + 6f, M + 40f), 3f, 3f, fill)
+        c.drawRoundRect(RectF(M, M, M + 6f, M + 62f), 3f, 3f, fill)
         c.drawText("Blood pressure report", M + 16f, M + 16f, paint(size = 20f, bold = true))
-        c.drawText(
-            "${profile.name}  ·  ${o.from.format(dateFmt)} – ${o.to.format(dateFmt)}  ·  generated ${LocalDate.now().format(dateFmt)}",
-            M + 16f, M + 36f, paint(mute, 10f),
-        )
-        return M + 50f
+        // Patient block (left) and period block (right).
+        c.drawText("PATIENT", M + 16f, M + 36f, paint(mute, 7.5f, bold = true).apply { letterSpacing = 0.08f })
+        val name = paint(size = 14f, bold = true)
+        c.drawText(profile.name, M + 16f, M + 54f, name)
+        profile.birthYear?.let { y ->
+            val age = LocalDate.now().year - y
+            c.drawText("born $y · $age years", M + 16f + name.measureText(profile.name) + 8f, M + 54f, paint(mute, 10f))
+        }
+        val right = W - M
+        val days = java.time.temporal.ChronoUnit.DAYS.between(o.from, o.to) + 1
+        c.drawText("PERIOD", right, M + 36f, paint(mute, 7.5f, bold = true, align = Paint.Align.RIGHT).apply { letterSpacing = 0.08f })
+        c.drawText("${o.from.format(dateFmt)} – ${o.to.format(dateFmt)}", right, M + 54f, paint(size = 11f, bold = true, align = Paint.Align.RIGHT))
+        c.drawText("$days days · generated ${LocalDate.now().format(dateFmt)}", right, M + 66f, paint(mute, 8.5f, align = Paint.Align.RIGHT))
+        return M + 72f
     }
 
     private fun tile(c: Canvas, x: Float, y: Float, w: Float, h: Float, label: String, value: String, sub: String, color: Int = ink) {
@@ -369,7 +378,7 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             "Values recorded by the user's home monitor. Reference bands are shown for comparison only and are not a diagnosis. Not medical advice.",
             M, y, paint(mute, 7f),
         )
-        c.drawText("BP Sync  ·  page $page of $total", W - M, y + 10f, paint(mute, 7f, align = Paint.Align.RIGHT))
+        c.drawText("${profile.name}  ·  page $page of $total", W - M, y + 10f, paint(mute, 7f, align = Paint.Align.RIGHT))
         if (o.guideline != Guideline.NONE) {
             c.drawText(ellipsize("Reference: ${o.guideline.citation}", W - 2 * M - 120f, paint(mute, 6.5f)), M, y + 10f, paint(mute, 6.5f))
         }
