@@ -545,6 +545,17 @@ private fun AddReadingSheet(
     onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) { AddReadingForm(last, settings, initialDate, onAdd) }
+}
+
+/** The add-a-reading form: three wheels, band preview, date, time and note. */
+@Composable
+fun AddReadingForm(
+    last: ReadingEntity?,
+    settings: Settings,
+    initialDate: LocalDate?,
+    onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit,
+) {
     val c = Bp.colors
     // Start the wheels at the last reading so a typical entry is a few flicks.
     var sys by remember { mutableIntStateOf(last?.systolic ?: 120) }
@@ -559,7 +570,7 @@ private fun AddReadingSheet(
     var errorKey by remember { mutableIntStateOf(0) }
     val band = settings.guideline.bands.getOrNull(settings.guideline.classify(sys, dia))
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    run {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("Add a reading", style = MaterialTheme.typography.headlineSmall)
             Text("From another device or a clinic visit.", style = MaterialTheme.typography.bodyMedium, color = c.muted)

@@ -28,6 +28,7 @@ import dev.bpsync.app.data.ThemeMode
 import dev.bpsync.app.ui.components.LocalToaster
 import dev.bpsync.app.ui.components.ToastHost
 import dev.bpsync.app.ui.components.Toaster
+import dev.bpsync.app.ui.screens.AddReadingForm
 import dev.bpsync.app.ui.screens.HistoryContent
 import dev.bpsync.app.ui.screens.HistoryFilter
 import dev.bpsync.app.ui.screens.HistoryUi
@@ -114,6 +115,36 @@ class InteractionTest {
         rule.onNodeWithContentDescription("SYS").performTouchInput { swipeDown() }
         rule.waitForIdle()
         assertTrue("flick down lowers it: $value", value < up)
+    }
+
+    /** The real form, outside the sheet's window so touch input reaches it. */
+    @Test fun wheelsInTheAddFormChangeWhatGetsAdded() {
+        rule.setContent { BpTheme(ThemeMode.LIGHT) { AddReadingForm(manual, Settings(), null) { t, s, d, p, n -> added += listOf(t, s, d, p, n) } } }
+        rule.onNodeWithText("Add 141/92").assertIsDisplayed()
+        rule.onNodeWithContentDescription("SYS").performTouchInput { swipeUp() }
+        rule.onNodeWithContentDescription("DIA").performTouchInput { swipeDown() }
+        rule.waitForIdle()
+        val label = rule.onAllNodesWithText("Add ", substring = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() } }
+            .map { it.text }.first { Regex("Add \\d+/\\d+").matches(it) }
+        val (sys, dia) = Regex("Add (\\d+)/(\\d+)").find(label)!!.destructured
+        assertTrue("SYS up, DIA down: $label", sys.toInt() > 141 && dia.toInt() < 92)
+        rule.onNodeWithText(label).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(sys.toInt(), dia.toInt()), added.single().subList(1, 3))
+    }
+
+    @Test fun formRejectsDiastolicAboveSystolic() {
+        val low = manual.copy(systolic = 90, diastolic = 88)
+        rule.setContent { BpTheme(ThemeMode.LIGHT) { AddReadingForm(low, Settings(), null) { t, s, d, p, n -> added += listOf(t, s, d, p, n) } } }
+        rule.onNodeWithContentDescription("DIA").performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        val label = rule.onAllNodesWithText("Add ", substring = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() } }
+            .map { it.text }.first { Regex("Add \\d+/\\d+").matches(it) }
+        rule.onNodeWithText(label).performClick()
+        rule.onNodeWithText("Diastolic should be lower than systolic").assertIsDisplayed()
+        assertTrue(added.isEmpty())
     }
 
     @Test fun monthViewShowsCalendarAndDayReadings() {
