@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +51,13 @@ import dev.bpsync.app.ui.screens.HistoryMode
 import dev.bpsync.app.ui.screens.HistoryUi
 import dev.bpsync.app.ui.screens.HomeContent
 import dev.bpsync.app.ui.screens.HomeUi
+import dev.bpsync.app.ui.screens.PairStep
+import dev.bpsync.app.ui.screens.PairingActions
+import dev.bpsync.app.ui.screens.PairingContent
+import dev.bpsync.app.ui.screens.PendingRestore
+import dev.bpsync.app.ui.screens.SettingsActions
+import dev.bpsync.app.ui.screens.SettingsContent
+import dev.bpsync.app.ui.screens.SettingsUi
 import dev.bpsync.app.ui.screens.OnboardingContent
 import dev.bpsync.app.ui.screens.ReportForm
 import dev.bpsync.app.ui.screens.ReportState
@@ -68,6 +79,38 @@ private object NoResults : ActivityResultRegistryOwner {
     override val activityResultRegistry = object : ActivityResultRegistry() {
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {}
     }
+}
+
+private object NoSettings : SettingsActions {
+    private val done = kotlinx.coroutines.Job().apply { complete() }
+    override fun update(t: (Settings) -> Settings) = done
+    override fun error(m: String) {}
+    override fun saveProfile(p: ProfileEntity) = done
+    override fun mapSlot(p: ProfileEntity, slot: Int?) = done
+    override fun addProfile(name: String) = done
+    override fun keyHex(): String? = null
+    override fun importKey(address: String, hex: String) {}
+    override fun forget() = done
+    override fun backupName() = "backup.json"
+    override suspend fun backupBytes(password: String?, includeKey: Boolean) = ByteArray(0)
+    override fun onBackupWritten(n: Int) {}
+    override fun isEncrypted(bytes: ByteArray) = false
+    override suspend fun open(bytes: ByteArray, password: String?): PendingRestore? = null
+    override fun restore(p: PendingRestore, replace: Boolean, restorePairing: Boolean) = done
+    override suspend fun csvAll() = ByteArray(0)
+    override fun importCsv(bytes: ByteArray) = done
+    override fun debugLog() = ByteArray(0)
+    override fun deleteAll() = done
+}
+
+private object NoPairing : PairingActions {
+    override fun hasPermissions() = true
+    override fun bluetoothOn() = true
+    override fun startScan(showAll: Boolean) {}
+    override fun stopScan() {}
+    override fun pair(hit: dev.bpsync.app.ble.ScanHit) {}
+    override fun pairDemo() {}
+    override fun reset() {}
 }
 
 /** Renders key screens with demo data so the design can be reviewed without a device. */
@@ -172,6 +215,33 @@ class ScreenSnapshots {
 
     @Test fun onboarding() = paparazzi.snapshot {
         Themed { OnboardingContent({}, {}, initialPage = 2) }
+    }
+
+    @Test fun settings_1() = settingsSlice(0)
+    @Test fun settings_2() = settingsSlice(1)
+    @Test fun settings_3() = settingsSlice(2)
+
+    /** Settings is long; render it once at full height and show one screen-sized slice. */
+    private fun settingsSlice(i: Int) = paparazzi.snapshot {
+        Themed {
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                Box(
+                    Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).requiredHeight(2400.dp)
+                        .offset(y = (-760 * i).dp),
+                ) {
+                    SettingsContent(SettingsUi(settings.copy(remindMorning = true), profiles, readings.size), NoSettings, {}, {})
+                }
+            }
+        }
+    }
+
+    @Test fun pairing_intro() = paparazzi.snapshot { Themed { PairingContent(emptyList(), null, SyncState.Idle, NoPairing, {}, {}) } }
+    @Test fun pairing_scan() = paparazzi.snapshot { Themed { PairingContent(emptyList(), null, SyncState.Idle, NoPairing, {}, {}, PairStep.SCAN) } }
+    @Test fun pairing_progress() = paparazzi.snapshot {
+        Themed { PairingContent(emptyList(), null, SyncState.Pairing("Writing the key"), NoPairing, {}, {}, PairStep.PAIRING) }
+    }
+    @Test fun pairing_done() = paparazzi.snapshot {
+        Themed { PairingContent(emptyList(), null, SyncState.Paired("BLESmart_0001"), NoPairing, {}, {}, PairStep.PAIRING) }
     }
 
     @Test fun history() = paparazzi.snapshot {

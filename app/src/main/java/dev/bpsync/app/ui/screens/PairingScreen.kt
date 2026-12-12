@@ -85,8 +85,19 @@ import javax.inject.Inject
 
 enum class PairStep { INTRO, SCAN, PAIRING }
 
+/** What the pairing screen can ask for; lets it render without Hilt in previews. */
+interface PairingActions {
+    fun hasPermissions(): Boolean
+    fun bluetoothOn(): Boolean
+    fun startScan(showAll: Boolean)
+    fun stopScan()
+    fun pair(hit: ScanHit)
+    fun pairDemo()
+    fun reset()
+}
+
 @HiltViewModel
-class PairingViewModel @Inject constructor(private val scanner: BleScanner, private val sync: SyncManager) : ViewModel() {
+class PairingViewModel @Inject constructor(private val scanner: BleScanner, private val sync: SyncManager) : ViewModel(), PairingActions {
     val syncState: StateFlow<SyncState> = sync.state
     private val _hits = MutableStateFlow<List<ScanHit>>(emptyList())
     val hits: StateFlow<List<ScanHit>> = _hits.asStateFlow()
@@ -94,10 +105,10 @@ class PairingViewModel @Inject constructor(private val scanner: BleScanner, priv
     val scanError: StateFlow<String?> = _scanError.asStateFlow()
     private var scanJob: Job? = null
 
-    fun hasPermissions() = scanner.hasPermissions()
-    fun bluetoothOn() = scanner.isBluetoothOn
+    override fun hasPermissions() = scanner.hasPermissions()
+    override fun bluetoothOn() = scanner.isBluetoothOn
 
-    fun startScan(showAll: Boolean) {
+    override fun startScan(showAll: Boolean) {
         scanJob?.cancel()
         _hits.value = emptyList()
         _scanError.value = null
@@ -111,22 +122,35 @@ class PairingViewModel @Inject constructor(private val scanner: BleScanner, priv
         }
     }
 
-    fun stopScan() { scanJob?.cancel() }
+    override fun stopScan() { scanJob?.cancel() }
 
-    fun pair(hit: ScanHit) { stopScan(); sync.pair(hit) }
-    fun pairDemo() = sync.pairDemo()
-    fun reset() = sync.dismiss()
+    override fun pair(hit: ScanHit) { stopScan(); sync.pair(hit) }
+    override fun pairDemo() { sync.pairDemo() }
+    override fun reset() { sync.dismiss() }
 
     override fun onCleared() { stopScan() }
 }
 
 @Composable
 fun PairingScreen(onBack: () -> Unit, onDone: () -> Unit, vm: PairingViewModel = hiltViewModel()) {
-    var step by remember { mutableStateOf(PairStep.INTRO) }
-    var showAll by remember { mutableStateOf(false) }
     val hits by vm.hits.collectAsStateWithLifecycle()
     val scanError by vm.scanError.collectAsStateWithLifecycle()
     val sync by vm.syncState.collectAsStateWithLifecycle()
+    PairingContent(hits, scanError, sync, vm, onBack, onDone)
+}
+
+@Composable
+fun PairingContent(
+    hits: List<ScanHit>,
+    scanError: String?,
+    sync: SyncState,
+    vm: PairingActions,
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+    initialStep: PairStep = PairStep.INTRO,
+) {
+    var step by remember { mutableStateOf(initialStep) }
+    var showAll by remember { mutableStateOf(false) }
     var permDenied by remember { mutableStateOf(false) }
     val c = Bp.colors
 
@@ -210,6 +234,16 @@ fun PairingScreen(onBack: () -> Unit, onDone: () -> Unit, vm: PairingViewModel =
                         style = MaterialTheme.typography.titleLarge, base = c.muted, highlight = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
+                    if (hits.isEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "The monitor should show a blinking -P-. If it has stopped, hold its Bluetooth button again. " +
+                                "Still nothing after 20 seconds? Turn on \"Show all nearby Bluetooth devices\" below.",
+                            style = MaterialTheme.typography.bodyMedium, color = c.muted,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().revealIn(0, baseDelay = 600),
+                        )
+                    }
                     scanError?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp)) }
                     Spacer(Modifier.height(16.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {

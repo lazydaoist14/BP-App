@@ -1,5 +1,8 @@
 package dev.bpsync.app.ui.screens
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.RangeSliderState
+import androidx.compose.material3.SliderDefaults
 import dev.bpsync.app.ui.components.TagChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberTimePickerState
@@ -108,6 +111,12 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    SettingsContent(ui, vm, onBack, onPair)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onPair: () -> Unit) {
     val s = ui.settings
     val c = Bp.colors
     val context = LocalContext.current
@@ -177,7 +186,7 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
                 }
                 if (s.paired || s.demoMode) SettingRow(Icons.Rounded.Restore, "Pair again", "If another app re-paired the monitor", onClick = onPair)
                 SwitchRow(Icons.Rounded.AccessTime, "Set the monitor's clock", "Every sync sets it to the phone's time", s.clockSync) { v -> vm.update { it.copy(clockSync = v) } }
-                SwitchRow(Icons.Rounded.Visibility, "Clear the monitor's 'new' marker", "After each successful sync", s.resetCounter) { v -> vm.update { it.copy(resetCounter = v) } }
+                SwitchRow(Icons.Rounded.Visibility, "Mark readings as read", "Clears the monitor's 'new' marker after each sync", s.resetCounter) { v -> vm.update { it.copy(resetCounter = v) } }
                 if (s.paired) {
                     SettingRow(Icons.Rounded.Key, "Pairing key", "Lets a reinstall or second phone sync without pairing again", onClick = { showKey = true })
                     SettingRow(Icons.Rounded.LinkOff, "Forget monitor", null, onClick = { confirmForget = true })
@@ -217,8 +226,8 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
                     Text(s.guideline.citation, style = MaterialTheme.typography.labelSmall, color = c.muted)
                 }
                 Spacer(Modifier.height(18.dp))
-                HourRange("Morning", s.morningStart, s.morningEnd, 0, 14) { a, b -> vm.update { it.copy(morningStart = a, morningEnd = b) } }
-                HourRange("Evening", s.eveningStart, s.eveningEnd, 12, 24) { a, b -> vm.update { it.copy(eveningStart = a, eveningEnd = b) } }
+                HourRange("Morning", s.morningStart, s.morningEnd, 0, 14, c.warning) { a, b -> vm.update { it.copy(morningStart = a, morningEnd = b) } }
+                HourRange("Evening", s.eveningStart, s.eveningEnd, 12, 24, c.pulse) { a, b -> vm.update { it.copy(eveningStart = a, eveningEnd = b) } }
             }
 
             // ---- Reminders ----
@@ -419,15 +428,30 @@ fun SettingsScreen(onBack: () -> Unit, onPair: () -> Unit, vm: SettingsViewModel
 }
 
 @Composable
-private fun HourRange(label: String, start: Int, end: Int, min: Int, max: Int, onChange: (Int, Int) -> Unit) {
+private fun HourRange(label: String, start: Int, end: Int, min: Int, max: Int, tint: Color, onChange: (Int, Int) -> Unit) {
     var range by remember(start, end) { mutableStateOf(start.toFloat()..end.toFloat()) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text("%02d:00 – %02d:00".format(range.start.roundToInt(), range.endInclusive.roundToInt()), style = MaterialTheme.typography.labelLarge, color = Bp.colors.muted)
+        Text("%02d:00 – %02d:00".format(range.start.roundToInt(), range.endInclusive.roundToInt()), style = MaterialTheme.typography.labelLarge, color = tint)
+    }
+    val colors = SliderDefaults.colors(
+        thumbColor = tint, activeTrackColor = tint, inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
+    )
+    val thumb: @Composable (RangeSliderState) -> Unit = {
+        Box(Modifier.size(22.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White).padding(5.dp).clip(CircleShape).background(tint))
     }
     RangeSlider(
         value = range, onValueChange = { range = it }, valueRange = min.toFloat()..max.toFloat(), steps = max - min - 1,
         onValueChangeFinished = { onChange(range.start.roundToInt(), range.endInclusive.roundToInt().coerceAtLeast(range.start.roundToInt() + 1)) },
+        colors = colors,
+        startThumb = thumb, endThumb = thumb,
+        track = { st ->
+            SliderDefaults.Track(
+                rangeSliderState = st, colors = colors, modifier = Modifier.height(6.dp),
+                drawStopIndicator = null, drawTick = { _, _ -> }, thumbTrackGapSize = 0.dp,
+            )
+        },
     )
 }
 
