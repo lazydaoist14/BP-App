@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.NavHost
@@ -66,6 +67,41 @@ class NavigationTest {
             assertEquals("home", nav.route())
             assertEquals(listOf("home"), nav.currentBackStack.value.mapNotNull { it.destination.route })
         }
+    }
+
+    /**
+     * The phone's Back gesture, end to end: a real NavHost in a real activity, Back sent through
+     * the activity's back dispatcher, checked by what is on screen and whether the app closes.
+     */
+    @Test fun systemBackGoesHomeThenClosesTheApp() {
+        val ui = androidx.compose.ui.test.junit4.createAndroidComposeRule<androidx.activity.ComponentActivity>()
+        ui.apply(object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                lateinit var nav: androidx.navigation.NavHostController
+                ui.setContent {
+                    nav = androidx.navigation.compose.rememberNavController()
+                    NavHost(nav, startDestination = "onboarding") {
+                        listOf("onboarding", "home", "history", "insights", "reports", "settings").forEach { r -> composable(r) { Text("screen:$r") } }
+                    }
+                }
+                ui.runOnUiThread {
+                    nav.navigate("home") { popUpTo("onboarding") { inclusive = true } }
+                }
+                ui.waitForIdle()
+                listOf("history", "insights", "reports", "history", "insights", "reports").forEach { r ->
+                    ui.runOnUiThread { nav.navigateToTab(r) }
+                    ui.waitForIdle()
+                }
+                ui.onNodeWithText("screen:reports").assertExists()
+                ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+                ui.waitForIdle()
+                ui.onNodeWithText("screen:home").assertExists()
+                assertFalse(ui.activity.isFinishing)
+                ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+                ui.waitForIdle()
+                org.junit.Assert.assertTrue("second Back closes the app", ui.activity.isFinishing)
+            }
+        }, org.junit.runner.Description.EMPTY).evaluate()
     }
 
     /** The previous logic, kept to show the reported bug: tabs piled up after onboarding. */
