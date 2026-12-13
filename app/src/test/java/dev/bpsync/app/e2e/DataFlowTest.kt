@@ -93,12 +93,15 @@ class DataFlowTest {
 
     @Test fun androidCanBindThePresenceServiceAndStartTheSyncService() {
         val pm = context.packageManager
-        val presence = pm.getServiceInfo(android.content.ComponentName(context, dev.bpsync.app.sync.MonitorPresenceService::class.java), 0)
+        val presence = pm.getServiceInfo(android.content.ComponentName(context, dev.bpsync.presence.MonitorPresenceService::class.java), 0)
         assertEquals("android.permission.BIND_COMPANION_DEVICE_SERVICE", presence.permission)
         assertTrue(presence.exported)
         val worker = pm.getServiceInfo(android.content.ComponentName(context, dev.bpsync.app.sync.AutoSyncService::class.java), 0)
         assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE, worker.foregroundServiceType)
         assertTrue(!worker.exported)
+        // The presence service finds the sync service through its intent filter.
+        val found = pm.queryIntentServices(android.content.Intent(dev.bpsync.presence.MonitorPresenceService.ACTION_APPEARED).setPackage(context.packageName), 0)
+        assertEquals(dev.bpsync.app.sync.AutoSyncService::class.java.name, found.single().serviceInfo.name)
     }
 
     @Test fun syncStoresEverythingAndResyncAddsNothing() = runBlocking {

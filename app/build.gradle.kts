@@ -56,6 +56,7 @@ ksp {
 
 dependencies {
     implementation(project(":core:omron"))
+    implementation(project(":core:presence"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)

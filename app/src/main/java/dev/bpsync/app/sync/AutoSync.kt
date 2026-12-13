@@ -9,7 +9,6 @@ import android.app.Service
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
-import android.companion.CompanionDeviceService
 import android.bluetooth.le.ScanFilter
 import android.content.Context
 import android.content.Intent
@@ -18,7 +17,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -28,6 +26,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.bpsync.app.MainActivity
 import dev.bpsync.app.R
 import dev.bpsync.app.data.Settings
+import dev.bpsync.presence.MonitorPresenceService
 import dev.bpsync.app.data.SettingsRepository
 import dev.bpsync.app.di.AppScope
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +40,7 @@ import javax.inject.Singleton
  * Background auto-sync.
  *
  * The phone is linked to the monitor with [CompanionDeviceManager]. Android then watches for the
- * monitor's advertisement on its own (no app process needed) and binds [MonitorPresenceService]
+ * monitor's advertisement on its own (no app process needed) and binds MonitorPresenceService (:core:presence)
  * when it appears. That starts [AutoSyncService], a short foreground service that runs the normal
  * sync and posts the result.
  *
@@ -113,17 +112,19 @@ class CompanionLink @Inject constructor(@ApplicationContext private val context:
     }
 
     /** Starts presence watching. Returns false if Android refused (not linked). */
-    @SuppressLint("MissingPermission")
     fun observe(address: String): Boolean {
         if (!supported) return false
-        return runCatching { cdm?.startObservingDevicePresence(address.uppercase()); true }.getOrDefault(false)
+        return runCatching { MonitorPresenceService.observe(context, address.uppercase(), associationId(address)); true }.getOrDefault(false)
     }
 
-    @SuppressLint("MissingPermission")
+    private fun associationId(address: String): Int? =
+        if (Build.VERSION.SDK_INT >= 33) cdm?.myAssociations?.firstOrNull { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }?.id
+        else null
+
     @Suppress("DEPRECATION")
     fun unlink(address: String) {
         if (!supported) return
-        runCatching { cdm?.stopObservingDevicePresence(address.uppercase()) }
+        MonitorPresenceService.stopObserving(context, address.uppercase(), associationId(address))
         runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
                 cdm?.myAssociations?.filter { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }
@@ -136,19 +137,9 @@ class CompanionLink @Inject constructor(@ApplicationContext private val context:
 }
 
 /**
- * Bound by Android while the linked monitor is advertising. Kept free of Hilt: all it does is hand
- * over to [AutoSyncService], which may outlive this binding (the monitor stops advertising as soon
- * as we connect).
+ * Runs one sync in the foreground. Started by [MonitorPresenceService] (module :core:presence)
+ * through the [MonitorPresenceService.ACTION_APPEARED] intent filter in the manifest.
  */
-@RequiresApi(Build.VERSION_CODES.S)
-class MonitorPresenceService : CompanionDeviceService() {
-    @Deprecated("Android 12 entry point; Android 13+ calls the AssociationInfo overload.")
-    override fun onDeviceAppeared(address: String) = AutoSyncService.start(this)
-
-    @RequiresApi(33)
-    override fun onDeviceAppeared(associationInfo: android.companion.AssociationInfo) = AutoSyncService.start(this)
-}
-
 @AndroidEntryPoint
 class AutoSyncService : Service() {
     @Inject lateinit var sync: SyncManager
@@ -198,10 +189,6 @@ class AutoSyncService : Service() {
         const val CHANNEL_RESULT = "sync_result"
         private const val ID_WORKING = 41
         private const val ID_RESULT = 42
-
-        fun start(context: Context) {
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, AutoSyncService::class.java)) }
-        }
 
         fun channels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)

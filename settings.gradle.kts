@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "BPSync"
 include(":app")
 include(":core:omron")
+include(":core:presence")

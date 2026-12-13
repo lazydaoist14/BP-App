@@ -58,7 +58,7 @@
         </receiver>
 
         <service
-            android:name=".sync.MonitorPresenceService"
+            android:name="dev.bpsync.presence.MonitorPresenceService"
             android:exported="true"
             android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
             <intent-filter>
@@ -69,7 +69,11 @@
         <service
             android:name=".sync.AutoSyncService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice">
+            <intent-filter>
+                <action android:name="dev.bpsync.action.MONITOR_APPEARED" />
+            </intent-filter>
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"
