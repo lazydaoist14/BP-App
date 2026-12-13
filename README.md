@@ -41,6 +41,11 @@ from busy shared IPs, so cache `~/.m2` in CI.
 - **Insights:** averages, morning vs evening, band distribution, time of day, variability.
 - **Reports:** A4 PDF for a doctor (summary, daily chart, weekly table, every reading), CSV.
 - **Reminders:** morning and evening notifications, skipped once everyone has measured.
+- **Auto-sync (Android 12+):** Settings → *Sync automatically* links the monitor through Android's
+  companion-device service. Whenever the monitor advertises, Android wakes the app, which syncs in
+  a short foreground service and posts "3 new readings · latest 128/82". The monitor advertises
+  in transfer mode (short press of its Bluetooth button). Whether it also advertises by itself
+  after a measurement is untested on this model; the *last seen* line under the switch shows it.
 - **Backup:** JSON backup, optionally encrypted with a password; restore by merge or replace.
 
 Motion follows published timings from transitions.dev, beUI and affectUI, re-implemented in

@@ -81,6 +81,26 @@ class DataFlowTest {
         m.state.first { it is SyncState.Done || it is SyncState.Failed }
     }
 
+    @Test fun backgroundSyncWaitsForTheResultAndSummarisesIt() = runBlocking {
+        val m = syncManager()
+        val first = withTimeout(60_000) { m.syncAndWait() }
+        assertTrue("first: $first", first is SyncState.Done && first.added > 0)
+        val (_, text) = dev.bpsync.app.sync.AutoSyncRules.summary(first)!!
+        assertTrue(text, Regex("^\\d+ new readings · latest \\d+/\\d+$").matches(text))
+        val again = withTimeout(60_000) { m.syncAndWait() }
+        assertEquals("Up to date. No new readings.", dev.bpsync.app.sync.AutoSyncRules.summary(again)!!.second)
+    }
+
+    @Test fun androidCanBindThePresenceServiceAndStartTheSyncService() {
+        val pm = context.packageManager
+        val presence = pm.getServiceInfo(android.content.ComponentName(context, dev.bpsync.app.sync.MonitorPresenceService::class.java), 0)
+        assertEquals("android.permission.BIND_COMPANION_DEVICE_SERVICE", presence.permission)
+        assertTrue(presence.exported)
+        val worker = pm.getServiceInfo(android.content.ComponentName(context, dev.bpsync.app.sync.AutoSyncService::class.java), 0)
+        assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE, worker.foregroundServiceType)
+        assertTrue(!worker.exported)
+    }
+
     @Test fun syncStoresEverythingAndResyncAddsNothing() = runBlocking {
         val m = syncManager()
         val first = syncAndWait(m)

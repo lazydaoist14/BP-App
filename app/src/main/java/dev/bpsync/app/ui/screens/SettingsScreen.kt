@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
@@ -132,6 +133,10 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
     var addProfile by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
+    var linkDialog by remember { mutableStateOf(false) }
+    val linkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        vm.onLinkResult(r.resultCode == android.app.Activity.RESULT_OK)
+    }
     var pickReminder by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -187,6 +192,13 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
                 if (s.paired || s.demoMode) SettingRow(Icons.Rounded.Restore, "Pair again", "If another app re-paired the monitor", onClick = onPair)
                 SwitchRow(Icons.Rounded.AccessTime, "Set the monitor's clock", "Every sync sets it to the phone's time", s.clockSync) { v -> vm.update { it.copy(clockSync = v) } }
                 SwitchRow(Icons.Rounded.Visibility, "Mark readings as read", "Clears the monitor's 'new' marker after each sync", s.resetCounter) { v -> vm.update { it.copy(resetCounter = v) } }
+                if (s.paired && !s.demoMode && vm.autoSyncSupported()) {
+                    SwitchRow(
+                        Icons.Rounded.Sync, "Sync automatically",
+                        if (s.autoSync) autoSyncStatus(s.monitorSeenAt, s.lastSyncAt) else "In the background, whenever the monitor's Bluetooth is on",
+                        s.autoSync,
+                    ) { on -> if (on) withNotifications(true) { linkDialog = true } else vm.disableAutoSync() }
+                }
                 if (s.paired) {
                     SettingRow(Icons.Rounded.Key, "Pairing key", "Lets a reinstall or second phone sync without pairing again", onClick = { showKey = true })
                     SettingRow(Icons.Rounded.LinkOff, "Forget monitor", null, onClick = { confirmForget = true })
@@ -418,6 +430,27 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
             text = { TimePicker(st) },
         )
     }
+    if (linkDialog) AlertDialog(
+        onDismissRequest = { linkDialog = false },
+        icon = { Icon(Icons.Rounded.Sync, null) },
+        title = { Text("Sync automatically") },
+        text = {
+            Text(
+                "Short-press the Bluetooth button on the monitor so its BT symbol blinks, then tap Continue. " +
+                    "Android will ask to let BP Sync connect to it.\n\n" +
+                    "After that, whenever the monitor turns its Bluetooth on, your phone syncs on its own and shows a notification. " +
+                    "You don't need to open the app."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                linkDialog = false
+                vm.linkMonitor { sender -> linkLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build()) }
+            }) { Text("Continue") }
+        },
+        dismissButton = { TextButton(onClick = { linkDialog = false }) { Text("Cancel") } },
+    )
+
     if (confirmForget) AlertDialog(
         onDismissRequest = { confirmForget = false },
         title = { Text("Forget this monitor?") },
@@ -425,6 +458,16 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
         confirmButton = { TextButton(onClick = { vm.forget(); confirmForget = false }) { Text("Forget", color = c.danger) } },
         dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
     )
+}
+
+/** Status under the auto-sync switch: when Android last saw the monitor, so the user can tell it works. */
+internal fun autoSyncStatus(seenAt: Long, lastSyncAt: Long, now: Long = System.currentTimeMillis()): String {
+    if (seenAt == 0L) return "On · waiting to see the monitor"
+    val seen = Fmt.ago(
+        java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(seenAt), java.time.ZoneId.systemDefault()),
+        java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneId.systemDefault()),
+    )
+    return if (lastSyncAt >= seenAt) "On · monitor seen and synced $seen" else "On · monitor last seen $seen"
 }
 
 @Composable

@@ -85,6 +85,7 @@ private object NoSettings : SettingsActions {
     private val done = kotlinx.coroutines.Job().apply { complete() }
     override fun update(t: (Settings) -> Settings) = done
     override fun error(m: String) {}
+    override fun autoSyncSupported() = true
     override fun saveProfile(p: ProfileEntity) = done
     override fun mapSlot(p: ProfileEntity, slot: Int?) = done
     override fun addProfile(name: String) = done
@@ -221,16 +222,17 @@ class ScreenSnapshots {
     @Test fun settings_1() = settingsSlice(0)
     @Test fun settings_2() = settingsSlice(1)
     @Test fun settings_3() = settingsSlice(2)
+    @Test fun settings_4() = settingsSlice(3)
 
     /** Settings is long; render it once at full height and show one screen-sized slice. */
     private fun settingsSlice(i: Int) = paparazzi.snapshot {
         Themed {
             Box(Modifier.fillMaxSize().clipToBounds()) {
                 Box(
-                    Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).requiredHeight(2400.dp)
-                        .offset(y = (-760 * i).dp),
+                    Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).requiredHeight(3000.dp)
+                        .offset(y = (-680 * i).dp),
                 ) {
-                    SettingsContent(SettingsUi(settings.copy(remindMorning = true), profiles, readings.size), NoSettings, {}, {})
+                    SettingsContent(SettingsUi(settings.copy(remindMorning = true, autoSync = true, monitorSeenAt = System.currentTimeMillis() - 12 * 60_000), profiles, readings.size), NoSettings, {}, {})
                 }
             }
         }

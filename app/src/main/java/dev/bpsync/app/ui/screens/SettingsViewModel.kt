@@ -12,6 +12,7 @@ import dev.bpsync.app.export.Backup
 import dev.bpsync.app.export.BackupCodec
 import dev.bpsync.app.export.BackupPairing
 import dev.bpsync.app.export.CsvCodec
+import dev.bpsync.app.sync.CompanionLink
 import dev.bpsync.app.sync.SyncLog
 import dev.bpsync.app.sync.SyncManager
 import dev.bpsync.app.ui.components.Toaster
@@ -59,6 +60,13 @@ interface SettingsActions {
     fun importCsv(bytes: ByteArray): Job
     fun debugLog(): ByteArray
     fun deleteAll(): Job
+
+    // Background auto-sync. Defaults keep previews and fakes simple.
+    fun autoSyncSupported(): Boolean = false
+    /** Asks Android to link the monitor; [onDialog] launches the system consent dialog. */
+    fun linkMonitor(onDialog: (android.content.IntentSender) -> Unit) {}
+    fun onLinkResult(allowed: Boolean) {}
+    fun disableAutoSync() {}
 }
 
 @HiltViewModel
@@ -70,6 +78,7 @@ class SettingsViewModel @Inject constructor(
     private val log: SyncLog,
     private val active: ActiveProfile,
     private val toaster: Toaster,
+    private val link: CompanionLink,
 ) : ViewModel(), SettingsActions {
     val ui: StateFlow<SettingsUi> = combine(settingsRepo.settings, repo.profilesFlow, repo.countFlow) { s, p, n -> SettingsUi(s, p, n) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUi())
@@ -95,7 +104,43 @@ class SettingsViewModel @Inject constructor(
         ok("Pairing restored")
     }
 
-    override fun forget() = viewModelScope.launch { sync.forget(); say("Monitor forgotten") }
+    override fun forget() = viewModelScope.launch {
+        settingsRepo.current().deviceAddress?.let(link::unlink)
+        settingsRepo.update { it.copy(autoSync = false) }
+        sync.forget(); say("Monitor forgotten")
+    }
+
+    // ---- background auto-sync ----
+
+    override fun autoSyncSupported() = link.supported
+
+    override fun linkMonitor(onDialog: (android.content.IntentSender) -> Unit) {
+        viewModelScope.launch {
+            val address = settingsRepo.current().deviceAddress ?: return@launch fail("Pair your monitor first")
+            if (link.isLinked(address)) return@launch onLinkResult(true)
+            link.request(address, onDialog) { why ->
+                fail("Android couldn't find the monitor. Short-press its Bluetooth button and try again. ($why)")
+            }
+        }
+    }
+
+    override fun onLinkResult(allowed: Boolean) {
+        viewModelScope.launch {
+            val address = settingsRepo.current().deviceAddress ?: return@launch
+            if (!allowed || !link.isLinked(address)) return@launch fail("Auto-sync needs your OK in Android's dialog")
+            if (!link.observe(address)) return@launch fail("Android refused to watch for the monitor")
+            settingsRepo.update { it.copy(autoSync = true) }
+            ok("Auto-sync is on")
+        }
+    }
+
+    override fun disableAutoSync() {
+        viewModelScope.launch {
+            settingsRepo.current().deviceAddress?.let(link::unlink)
+            settingsRepo.update { it.copy(autoSync = false) }
+            say("Auto-sync is off")
+        }
+    }
 
     // ---- backup / restore ----
 

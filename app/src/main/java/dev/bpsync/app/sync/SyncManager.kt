@@ -76,6 +76,16 @@ class SyncManager @Inject constructor(
         }
     }
 
+    /**
+     * Starts a sync (or joins the one already running) and suspends until it ends.
+     * Used by the background auto-sync, which has no screen to watch [state].
+     */
+    suspend fun syncAndWait(): SyncState {
+        sync()
+        job?.join()
+        return _state.value
+    }
+
     private suspend fun syncDemo(clockSync: Boolean) {
         _state.value = SyncState.Searching(pairing = false)
         delay(900)
@@ -101,7 +111,7 @@ class SyncManager @Inject constructor(
 
         _state.value = SyncState.Searching(pairing = false)
         // Wait until the monitor advertises (the user presses its Bluetooth button).
-        val hit = withTimeoutOrNull(60_000) { scanner.scan().first { it.address == address } }
+        val hit = withTimeoutOrNull(60_000) { scanner.scan(address = address).first { it.address.equals(address, ignoreCase = true) } }
             ?: throw OmronException.Timeout("search")
         val log = syncLog.begin("sync")
         val transport = GattTransport(context, hit.device, log)

@@ -46,6 +46,10 @@ data class Settings(
     val remindMorningAt: Int = 7 * 60 + 30,
     val remindEvening: Boolean = false,
     val remindEveningAt: Int = 21 * 60,
+    /** Sync in the background whenever Android sees the monitor advertising (Android 12+). */
+    val autoSync: Boolean = false,
+    /** Last time Android reported the monitor nearby (epoch ms), for the "last seen" line. */
+    val monitorSeenAt: Long = 0,
 ) {
     val paired: Boolean get() = deviceAddress != null
 }
@@ -73,6 +77,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val remindMorningAt = intPreferencesKey("remind_morning_at")
         val remindEvening = booleanPreferencesKey("remind_evening")
         val remindEveningAt = intPreferencesKey("remind_evening_at")
+        val autoSync = booleanPreferencesKey("auto_sync")
+        val monitorSeenAt = longPreferencesKey("monitor_seen_at")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { settingsFrom(it) }
@@ -103,6 +109,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             p[K.remindMorningAt] = s.remindMorningAt
             p[K.remindEvening] = s.remindEvening
             p[K.remindEveningAt] = s.remindEveningAt
+            p[K.autoSync] = s.autoSync
+            p[K.monitorSeenAt] = s.monitorSeenAt
         }
     }
 
@@ -129,6 +137,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             remindMorningAt = p[K.remindMorningAt] ?: d.remindMorningAt,
             remindEvening = p[K.remindEvening] ?: d.remindEvening,
             remindEveningAt = p[K.remindEveningAt] ?: d.remindEveningAt,
+            autoSync = p[K.autoSync] ?: d.autoSync,
+            monitorSeenAt = p[K.monitorSeenAt] ?: d.monitorSeenAt,
         )
     }
 }

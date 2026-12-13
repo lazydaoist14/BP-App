@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -38,9 +39,12 @@ class BleScanner @Inject constructor(@ApplicationContext private val context: Co
     /**
      * Emits matching devices as they advertise. The monitor advertises for 30–60 s after a press of
      * its Bluetooth button. Name filters can't express prefixes, so filtering happens here.
+     *
+     * With [address] (a paired monitor) the scan is filtered by the system instead. Android pauses
+     * unfiltered scans while the screen is off, which would stall a background sync.
      */
     @SuppressLint("MissingPermission")
-    fun scan(showAll: Boolean = false): Flow<ScanHit> = callbackFlow {
+    fun scan(showAll: Boolean = false, address: String? = null): Flow<ScanHit> = callbackFlow {
         val scanner = manager?.adapter?.bluetoothLeScanner
         if (scanner == null) {
             close(IllegalStateException("Bluetooth is off"))
@@ -51,7 +55,7 @@ class BleScanner @Inject constructor(@ApplicationContext private val context: Co
                 val name = result.scanRecord?.deviceName ?: runCatching { result.device.name }.getOrNull()
                 val hasService = result.scanRecord?.serviceUuids?.contains(ParcelUuid(OmronUuids.SERVICE)) == true
                 val looks = hasService || MONITOR_PREFIXES.any { name?.startsWith(it, ignoreCase = true) == true }
-                if (looks || (showAll && name != null)) trySend(ScanHit(result.device, name, result.rssi, looks))
+                if (address != null || looks || (showAll && name != null)) trySend(ScanHit(result.device, name, result.rssi, looks))
             }
 
             override fun onScanFailed(errorCode: Int) {
@@ -59,7 +63,8 @@ class BleScanner @Inject constructor(@ApplicationContext private val context: Co
             }
         }
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(null, settings, cb)
+        val filters = address?.let { listOf(ScanFilter.Builder().setDeviceAddress(it.uppercase()).build()) }
+        scanner.startScan(filters, settings, cb)
         awaitClose { runCatching { scanner.stopScan(cb) } }
     }
 
