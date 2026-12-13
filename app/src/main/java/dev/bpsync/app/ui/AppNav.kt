@@ -57,7 +57,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -84,6 +83,19 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 }
 
 private val tabRoutes = Tab.entries.map { it.route }.toSet()
+
+/**
+ * Tabs never stack: every tab sits directly on Home, so Back from any tab goes to Home and Back
+ * on Home leaves the app. (Popping to the graph's start destination doesn't work here: after
+ * first-run onboarding that destination is no longer on the back stack.)
+ */
+fun androidx.navigation.NavController.navigateToTab(route: String, home: String = "home") {
+    navigate(route) {
+        popUpTo(home) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
 
 // transitions.dev page transitions: tabs cross-fade with a 0.98 scale (250 ms, smooth-out);
 // pushed screens slide side by side.
@@ -122,11 +134,7 @@ fun AppNav(onboarded: Boolean, unseen: Int, onHistorySeen: () -> Unit, toaster: 
 
     fun goTab(t: Tab) {
         if (t == Tab.HISTORY) onHistorySeen()
-        nav.navigate(t.route) {
-            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
+        nav.navigateToTab(t.route)
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
