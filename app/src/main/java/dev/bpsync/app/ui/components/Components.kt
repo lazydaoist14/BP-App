@@ -181,6 +181,25 @@ fun FlagChip(text: String, color: Color) {
     }
 }
 
+/** Arm colours, shared with the PDF: distinct from the SYS red and DIA teal. */
+object ArmColors {
+    const val LEFT = 0xFF5B6CF0.toInt()   // indigo
+    const val RIGHT = 0xFFD9488F.toInt()  // magenta
+    fun of(arm: String) = if (arm == "left") LEFT else RIGHT
+    fun label(arm: String) = if (arm == "left") "Left arm" else "Right arm"
+}
+
+/** Small pill under a reading: "Left arm" / "Right arm". */
+@Composable
+fun ArmPill(arm: String, modifier: Modifier = Modifier) {
+    val color = Color(ArmColors.of(arm))
+    Text(
+        ArmColors.label(arm),
+        style = MaterialTheme.typography.labelSmall, color = color,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.13f)).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
 /** Settings-style row. */
 @Composable
 fun SettingRow(

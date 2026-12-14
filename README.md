@@ -40,8 +40,8 @@ from busy shared IPs, so cache `~/.m2` in CI.
   Hand entry uses number wheels pre-set to your last reading.
 - **Insights:** averages, morning vs evening, band distribution, time of day, variability.
 - **Reports:** A4 PDF for a doctor: summary then readings, readings then summary, readings only
-  or summary only. The readings table shows the arm (a reading's "left/right arm" tag, else the
-  person's usual arm). CSV export adds `arm` and the raw 16-byte record in hex.
+  or summary only. A coloured "Left arm"/"Right arm" pill sits under each reading (the
+  reading's arm tag, else the person's usual arm), in History and in the PDF. CSV export adds `arm` and the raw 16-byte record in hex.
 - **Monitor symbols:** the AFib and cuff-wrap symbols aren't decoded yet (PROTOCOL.md §9). On a
   synced reading, tick what the monitor showed; a CSV export with those ticks and the raw bytes
   is what's needed to find the bits.

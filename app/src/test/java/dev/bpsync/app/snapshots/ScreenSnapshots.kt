@@ -250,7 +250,10 @@ class ScreenSnapshots {
     @Test fun history() = paparazzi.snapshot {
         Themed {
             HistoryContent(
-                HistoryUi(readings.groupBy { it.measuredAt.toLocalDate() }.toList(), HistoryFilter.ALL, settings, 1, readings.size),
+                HistoryUi(
+                    readings.mapIndexed { i, r -> if (i == 1) r.copy(tags = "right arm,after coffee") else r }.groupBy { it.measuredAt.toLocalDate() }.toList(),
+                    HistoryFilter.ALL, settings, 1, readings.size, usualArm = "left",
+                ),
                 PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> },
             )
         }

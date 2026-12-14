@@ -94,6 +94,7 @@ import dev.bpsync.app.data.SettingsRepository
 import dev.bpsync.app.ui.components.BpCard
 import dev.bpsync.app.ui.components.Dot
 import dev.bpsync.app.ui.components.Eyebrow
+import dev.bpsync.app.ui.components.ArmPill
 import dev.bpsync.app.ui.components.FlagChip
 import dev.bpsync.app.ui.components.PillButton
 import dev.bpsync.app.ui.components.SlidingPills
@@ -126,6 +127,8 @@ data class HistoryUi(
     val count: Int = 0,
     /** Newest reading of the active person regardless of filter; seeds the add sheet. */
     val latest: ReadingEntity? = null,
+    /** The active person's usual arm, shown on readings without an arm tag. */
+    val usualArm: String? = null,
 )
 
 @HiltViewModel
@@ -147,7 +150,7 @@ class HistoryViewModel @Inject constructor(
                 HistoryFilter.NOTES -> !it.note.isNullOrBlank() || !it.tags.isNullOrBlank()
             }
         }
-        HistoryUi(filtered.groupBy { it.measuredAt.toLocalDate() }.toList(), f, s, p?.id, filtered.size, rs.firstOrNull())
+        HistoryUi(filtered.groupBy { it.measuredAt.toLocalDate() }.toList(), f, s, p?.id, filtered.size, rs.firstOrNull(), p?.usualArm)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUi())
 
     fun setFilter(f: HistoryFilter) { filter.value = f }
@@ -181,6 +184,14 @@ class HistoryViewModel @Inject constructor(
  * get found.
  */
 val MONITOR_SYMBOL_TAGS = listOf("monitor showed AFib", "monitor showed cuff OK", "monitor showed cuff loose")
+
+/** Toggles [t]; left and right arm exclude each other. */
+fun Set<String>.toggleTag(t: String): Set<String> = when {
+    t in this -> this - t
+    t == ReadingEntity.ARM_LEFT -> this - ReadingEntity.ARM_RIGHT + t
+    t == ReadingEntity.ARM_RIGHT -> this - ReadingEntity.ARM_LEFT + t
+    else -> this + t
+}
 
 val SUGGESTED_TAGS = listOf("after coffee", "after exercise", "stressed", "relaxed", "left arm", "right arm", "missed meds", "after meds", "poor sleep", "travel")
 
@@ -219,7 +230,7 @@ fun HistoryContent(
     @Composable
     fun Row(r: ReadingEntity) {
         SwipeReading(
-            r, ui.settings, Modifier.revealIn(order[r.id] ?: 0, duration = 500, stagger = 30),
+            r, r.arm(ui.usualArm), ui.settings, Modifier.revealIn(order[r.id] ?: 0, duration = 500, stagger = 30),
             onOpen = { open = r }, onDelete = onDelete, onToggleExcluded = onToggleExcluded,
         )
     }
@@ -346,6 +357,7 @@ private fun CalendarLegend() {
 @Composable
 private fun SwipeReading(
     r: ReadingEntity,
+    arm: String?,
     s: Settings,
     modifier: Modifier,
     onOpen: () -> Unit,
@@ -404,7 +416,7 @@ private fun SwipeReading(
                 }
             }
         },
-    ) { ReadingRow(r, s, Modifier, onOpen) }
+    ) { ReadingRow(r, arm, s, Modifier, onOpen) }
 }
 
 @Composable
@@ -421,8 +433,10 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ReadingRow(r: ReadingEntity, s: Settings, modifier: Modifier, onClick: () -> Unit) {
+private fun ReadingRow(r: ReadingEntity, arm: String?, s: Settings, modifier: Modifier, onClick: () -> Unit) {
     val c = Bp.colors
+    // The arm has its own pill, so its tag isn't repeated with the notes.
+    val otherTags = r.tagList.filter { it != ReadingEntity.ARM_LEFT && it != ReadingEntity.ARM_RIGHT }
     val band = s.guideline.bands.getOrNull(s.guideline.classify(r.systolic, r.diastolic))
     BpCard(modifier.fillMaxWidth(), onClick = onClick, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp), radius = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -434,19 +448,22 @@ private fun ReadingRow(r: ReadingEntity, s: Settings, modifier: Modifier, onClic
                 )
             }
             if (band != null) { Dot(Color(band.color), 10.dp); Spacer(Modifier.width(10.dp)) }
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                Text("${r.systolic}/${r.diastolic}", style = MaterialTheme.typography.headlineSmall, color = if (r.excluded) c.muted else MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.width(6.dp))
-                Text("${r.pulse} bpm", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(bottom = 3.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${r.systolic}/${r.diastolic}", style = MaterialTheme.typography.headlineSmall, color = if (r.excluded) c.muted else MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.width(6.dp))
+                    Text("${r.pulse} bpm", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(bottom = 3.dp))
+                }
+                if (arm != null) ArmPill(arm, Modifier.padding(top = 4.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (r.irregularHeartbeat) Icon(Icons.Rounded.MonitorHeart, "Irregular heartbeat", tint = c.warning, modifier = Modifier.size(18.dp))
                 if (r.bodyMovement) Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, "Body movement", tint = c.muted, modifier = Modifier.size(18.dp))
-                if (!r.note.isNullOrBlank() || !r.tags.isNullOrBlank()) Icon(Icons.Rounded.EditNote, null, tint = c.muted, modifier = Modifier.size(18.dp))
+                if (!r.note.isNullOrBlank() || otherTags.isNotEmpty()) Icon(Icons.Rounded.EditNote, null, tint = c.muted, modifier = Modifier.size(18.dp))
                 if (r.excluded) Icon(Icons.Rounded.VisibilityOff, null, tint = c.muted, modifier = Modifier.size(16.dp))
             }
         }
-        val extra = listOfNotNull(r.note?.takeIf { it.isNotBlank() }, r.tagList.takeIf { it.isNotEmpty() }?.joinToString(" · "))
+        val extra = listOfNotNull(r.note?.takeIf { it.isNotBlank() }, otherTags.takeIf { it.isNotEmpty() }?.joinToString(" · "))
         if (extra.isNotEmpty()) {
             Text(extra.joinToString(" — "), style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 56.dp, top = 4.dp))
         }
@@ -500,7 +517,7 @@ private fun ReadingSheet(r: ReadingEntity, s: Settings, onDismiss: () -> Unit, o
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.revealIn(4)) {
                 (SUGGESTED_TAGS + tags.filter { it !in SUGGESTED_TAGS && it !in MONITOR_SYMBOL_TAGS }).forEach { t ->
                     TagChip(t, selected = t in tags, color = MaterialTheme.colorScheme.secondary) {
-                        tags = if (t in tags) tags - t else tags + t
+                        tags = tags.toggleTag(t)
                     }
                 }
             }
@@ -515,7 +532,7 @@ private fun ReadingSheet(r: ReadingEntity, s: Settings, onDismiss: () -> Unit, o
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MONITOR_SYMBOL_TAGS.forEach { t ->
                         TagChip(t.removePrefix("monitor showed "), selected = t in tags, color = MaterialTheme.colorScheme.tertiary) {
-                            tags = if (t in tags) tags - t else tags + t
+                            tags = tags.toggleTag(t)
                         }
                     }
                 }

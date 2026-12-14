@@ -87,11 +87,13 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
     private val rowH = 15f
     private val tableCapacity = ((H - 2 * M - 60f) / rowH).toInt()
 
-    /** Rows the patient/period header takes on a readings page. */
-    private val headerRows = 6
+    /** Height the patient/period header takes on a readings page. */
+    private val headerHeight = 6 * rowH
 
     private val usualArm = profile.usualArm
-    private val showArm = readings.any { it.arm(usualArm) != null }
+
+    /** A reading with an arm gets a "Left arm"/"Right arm" pill under its values, so a taller row. */
+    private fun rowHeight(r: ReadingEntity) = if (r.arm(usualArm) != null) rowH + 11f else rowH
 
     private val plan: List<PageSpec> by lazy {
         val weekly = BpStats.weekly(readings, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
@@ -106,7 +108,9 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             var first = true
             while (rest.isNotEmpty()) {
                 val header = first && tableFirst
-                val n = if (header) tableCapacity - headerRows else tableCapacity
+                var room = tableCapacity * rowH - if (header) headerHeight else 0f
+                var n = 0
+                while (n < rest.size && (n == 0 || rowHeight(rest[n]) <= room)) { room -= rowHeight(rest[n]); n++ }
                 add(PageSpec.Table(rest.take(n), first, header))
                 rest = rest.drop(n)
                 first = false
@@ -182,11 +186,10 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         }
         c.drawText(title, M, y, paint(size = 15f, bold = true))
         y += 22f
-        // Date, Time, SYS, DIA, Pulse, [Arm], Flags, Note
-        val cols = if (showArm) floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 312f, M + 350f, M + 410f)
-        else floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, -1f, M + 315f, M + 375f)
-        val heads = listOf("Date", "Time", "SYS", "DIA", "Pulse", "Arm", "Flags", "Note")
-        heads.forEachIndexed { k, h -> if (cols[k] >= 0) c.drawText(h, cols[k], y, paint(mute, 9f, bold = true)) }
+        val cols = floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 315f, M + 375f)
+        listOf("Date", "Time", "SYS", "DIA", "Pulse", "Flags", "Note").forEachIndexed { k, h ->
+            c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
+        }
         y += 6f
         c.drawLine(M, y, W - M, y, stroke.apply { color = line; strokeWidth = 0.6f; pathEffect = null })
         y += 12f
@@ -207,20 +210,31 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             c.drawText("${r.systolic}", cols[2], y, paint(size = 9.5f, bold = true))
             c.drawText("${r.diastolic}", cols[3], y, paint(size = 9.5f, bold = true))
             c.drawText("${r.pulse}", cols[4], y, paint(size = 9.5f))
-            if (showArm) r.arm(usualArm)?.let { c.drawText(if (it == "left") "Left" else "Right", cols[5], y, paint(size = 9f)) }
+            r.arm(usualArm)?.let { armPill(c, it, cols[2], y + 4f) }
             val flags = buildList {
                 if (r.irregularHeartbeat) add("IHB")
                 if (r.bodyMovement) add("MOV")
                 if (r.excluded) add("excl.")
                 if (r.source == "manual") add("manual")
             }.joinToString(" ")
-            c.drawText(flags, cols[6], y, paint(mute, 8.5f))
-            // The arm has its own column, so its tag isn't repeated in the notes.
-            val tags = r.tagList.filter { !showArm || (it != ReadingEntity.ARM_LEFT && it != ReadingEntity.ARM_RIGHT) }
+            c.drawText(flags, cols[5], y, paint(mute, 8.5f))
+            // The arm has its own pill, so its tag isn't repeated in the notes.
+            val tags = r.tagList.filter { it != ReadingEntity.ARM_LEFT && it != ReadingEntity.ARM_RIGHT }
             val note = (listOfNotNull(r.note) + tags).joinToString(" · ")
-            c.drawText(ellipsize(note, W - M - cols[7], paint(mute, 8.5f)), cols[7], y, paint(mute, 8.5f))
-            y += rowH
+            c.drawText(ellipsize(note, W - M - cols[6], paint(mute, 8.5f)), cols[6], y, paint(mute, 8.5f))
+            y += rowHeight(r)
         }
+    }
+
+    /** "Left arm"/"Right arm" pill whose top is at [top], left edge at [x]; colours match the app. */
+    private fun armPill(c: Canvas, arm: String, x: Float, top: Float) {
+        val color = dev.bpsync.app.ui.components.ArmColors.of(arm)
+        val label = dev.bpsync.app.ui.components.ArmColors.label(arm)
+        val p = paint(color, 6.8f, bold = true)
+        val w = p.measureText(label) + 9f
+        fill.color = (color and 0x00FFFFFF) or 0x22000000
+        c.drawRoundRect(RectF(x - 1f, top, x - 1f + w, top + 9.5f), 4.75f, 4.75f, fill)
+        c.drawText(label, x + 3.5f, top + 7f, p)
     }
 
     private fun ellipsize(text: String, width: Float, p: Paint): String {
