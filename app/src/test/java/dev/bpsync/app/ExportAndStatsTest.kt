@@ -34,6 +34,32 @@ class ExportAndStatsTest {
 
     private val t0 = LocalDateTime.of(2026, 12, 1, 7, 30)
 
+    @Test fun `csv carries arm and raw bytes and brings the raw bytes back`() {
+        val raw = "677046e90b42c00000000000000000ff".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val withArm = profiles.map { if (it.id == 1L) it.copy(usualArm = "left") else it }
+        val rows = listOf(
+            r(t0, 128, 82).copy(raw = raw),
+            r(t0.plusHours(1), 131, 84).copy(raw = raw, tags = "right arm,after coffee"),
+            r(t0.plusHours(2), 120, 80, profile = 2, slot = 2).copy(raw = null),
+        )
+        val csv = CsvCodec.export(rows, withArm)
+        val lines = csv.trim().lines()
+        assertEquals(CsvCodec.HEADER, lines[0])
+        assertTrue(lines[1], lines[1].endsWith(",left,677046e90b42c00000000000000000ff"))
+        assertTrue("tag overrides usual arm: ${lines[2]}", lines[2].endsWith(",right,677046e90b42c00000000000000000ff"))
+        assertTrue("no arm, no raw: ${lines[3]}", lines[3].endsWith(",,"))
+        val back = CsvCodec.import(csv, withArm, 1).rows
+        assertArrayEquals(raw, back[0].raw)
+        assertNull(back[2].raw)
+    }
+
+    @Test fun `arm comes from the reading's tag, else the person's usual arm`() {
+        assertEquals("left", r(t0, 120, 80).arm("left"))
+        assertEquals("right", r(t0, 120, 80).copy(tags = "right arm").arm("left"))
+        assertEquals("left", r(t0, 120, 80).copy(tags = "after coffee,left arm").arm(null))
+        assertNull(r(t0, 120, 80).arm(null))
+    }
+
     @Test fun `ACC AHA bands`() {
         val g = Guideline.ACC_AHA_2017
         assertEquals("Normal", g.bands[g.classify(118, 76)].name)

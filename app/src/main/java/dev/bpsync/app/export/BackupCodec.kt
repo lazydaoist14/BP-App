@@ -21,6 +21,7 @@ import javax.crypto.spec.SecretKeySpec
 data class BackupProfile(
     val id: Long, val name: String, val color: Int, val userSlot: Int?,
     val birthYear: Int? = null, val targetSys: Int? = null, val targetDia: Int? = null,
+    val usualArm: String? = null,
 )
 
 @Serializable
@@ -75,7 +76,7 @@ object BackupCodec {
         profiles: List<ProfileEntity>, readings: List<ReadingEntity>, settings: Settings?, pairing: BackupPairing?,
     ) = Backup(
         createdAt = LocalDateTime.now().toString(),
-        profiles = profiles.map { BackupProfile(it.id, it.name, it.color, it.userSlot, it.birthYear, it.targetSys, it.targetDia) },
+        profiles = profiles.map { BackupProfile(it.id, it.name, it.color, it.userSlot, it.birthYear, it.targetSys, it.targetDia, it.usualArm) },
         readings = readings.map {
             BackupReading(
                 it.deviceId, it.userSlot, it.profileId, it.measuredAt.toString(), it.zoneId, it.systolic, it.diastolic,
@@ -87,7 +88,7 @@ object BackupCodec {
         pairing = pairing,
     )
 
-    fun profilesOf(b: Backup) = b.profiles.map { ProfileEntity(it.id, it.name, it.color, it.userSlot, it.birthYear, it.targetSys, it.targetDia) }
+    fun profilesOf(b: Backup) = b.profiles.map { ProfileEntity(it.id, it.name, it.color, it.userSlot, it.birthYear, it.targetSys, it.targetDia, it.usualArm) }
 
     fun readingsOf(b: Backup) = b.readings.map {
         ReadingEntity(

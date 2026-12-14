@@ -49,6 +49,18 @@ data class ReadingEntity(
         profileId == other.profileId
 
     override fun hashCode(): Int = (id * 31 + measuredAt.hashCode()).toInt()
+
+    /** "left" or "right": the reading's own arm tag wins, else the person's [usual] arm. */
+    fun arm(usual: String?): String? = when {
+        ARM_LEFT in tagList -> "left"
+        ARM_RIGHT in tagList -> "right"
+        else -> usual
+    }
+
+    companion object {
+        const val ARM_LEFT = "left arm"
+        const val ARM_RIGHT = "right arm"
+    }
 }
 
 @Entity(tableName = "profiles")
@@ -63,4 +75,6 @@ data class ProfileEntity(
     /** Personal targets the user sets (e.g. agreed with their doctor). Shown as a line, never as advice. */
     val targetSys: Int? = null,
     val targetDia: Int? = null,
+    /** "left" or "right": the arm this person usually measures on, used when a reading has no arm tag. */
+    val usualArm: String? = null,
 )

@@ -68,6 +68,7 @@ import dev.bpsync.app.data.Settings
 import dev.bpsync.app.data.SettingsRepository
 import dev.bpsync.app.export.CsvCodec
 import dev.bpsync.app.export.PdfReport
+import dev.bpsync.app.export.ReportLayout
 import dev.bpsync.app.export.ReportOptions
 import dev.bpsync.app.stats.BpStats
 import dev.bpsync.app.ui.components.BpCard
@@ -103,7 +104,7 @@ data class ReportForm(
     val period: Period = Period.D30,
     val customFrom: LocalDate = LocalDate.now().minusDays(30),
     val customTo: LocalDate = LocalDate.now(),
-    val includeTable: Boolean = true,
+    val layout: ReportLayout = ReportLayout.SUMMARY_THEN_READINGS,
     val includeWeekly: Boolean = true,
     val includeExcluded: Boolean = false,
 )
@@ -168,7 +169,7 @@ class ReportsViewModel @Inject constructor(
                     val s = u.settings
                     val opts = ReportOptions(
                         from = u.range.first, to = u.range.second,
-                        includeTable = u.form.includeTable, includeWeekly = u.form.includeWeekly, includeExcluded = u.form.includeExcluded,
+                        layout = u.form.layout, includeWeekly = u.form.includeWeekly, includeExcluded = u.form.includeExcluded,
                         morningStart = s.morningStart, morningEnd = s.morningEnd, eveningStart = s.eveningStart, eveningEnd = s.eveningEnd,
                         guideline = s.guideline,
                     )
@@ -259,21 +260,40 @@ fun ReportsContent(
             }
         }
 
+        BpCard(Modifier.fillMaxWidth().revealIn(1)) {
+            Eyebrow("Contents")
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReportLayout.entries.forEach { l ->
+                    TagChip(l.label, selected = ui.form.layout == l, color = MaterialTheme.colorScheme.secondary) { onEdit { it.copy(layout = l) } }
+                }
+            }
+        }
+
         BpCard(Modifier.fillMaxWidth().revealIn(1), padding = PaddingValues(6.dp)) {
-            SwitchRow(Icons.Rounded.TableChart, "Weekly averages", "Morning and evening per week", ui.form.includeWeekly) { v -> onEdit { it.copy(includeWeekly = v) } }
-            SwitchRow(Icons.Rounded.Description, "Every reading", "A table of all readings with flags and notes", ui.form.includeTable) { v -> onEdit { it.copy(includeTable = v) } }
+            if (ui.form.layout.summary) {
+                SwitchRow(Icons.Rounded.TableChart, "Weekly averages", "Morning and evening per week", ui.form.includeWeekly) { v -> onEdit { it.copy(includeWeekly = v) } }
+            }
             SwitchRow(Icons.Rounded.VisibilityOff, "Include left-out readings", "Readings you excluded from averages", ui.form.includeExcluded) { v -> onEdit { it.copy(includeExcluded = v) } }
         }
 
         BpCard(Modifier.fillMaxWidth().revealIn(2)) {
             Text("The report includes", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(6.dp))
-            listOf(
+            val summary = listOf(
                 "Averages, morning vs evening, highest and lowest",
                 "Variability, pulse pressure and the weekly trend",
                 if (ui.settings.guideline == dev.bpsync.app.stats.Guideline.NONE) "Daily chart with highs and lows" else "Daily chart with ${ui.settings.guideline.label} reference lines",
                 "Time-of-day pattern and irregular-heartbeat count",
-            ).forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
+            )
+            val table = "Every reading: date, time, SYS/DIA, pulse, arm (when known), flags and notes"
+            val l = ui.form.layout
+            (when {
+                !l.summary -> listOf("Patient and period on the first page", table)
+                !l.readings -> summary
+                l.readingsFirst -> listOf(table) + summary
+                else -> summary + table
+            }).forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
         }
 
         AnimatedContent(

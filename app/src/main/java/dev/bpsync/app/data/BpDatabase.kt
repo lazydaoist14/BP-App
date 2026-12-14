@@ -70,7 +70,13 @@ interface ProfileDao {
     @Query("DELETE FROM profiles") suspend fun deleteAll()
 }
 
-@Database(entities = [ReadingEntity::class, ProfileEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [ReadingEntity::class, ProfileEntity::class],
+    version = 2,
+    exportSchema = true,
+    // 2: profiles.usualArm
+    autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],
+)
 @TypeConverters(Converters::class)
 abstract class BpDatabase : RoomDatabase() {
     abstract fun readings(): ReadingDao

@@ -217,6 +217,7 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
                         listOfNotNull(
                             p.userSlot?.let { "Monitor User $it" } ?: "Not linked to the monitor",
                             if (p.targetSys != null && p.targetDia != null) "target ${p.targetSys}/${p.targetDia}" else null,
+                            p.usualArm?.let { "$it arm" },
                         ).joinToString(" · "),
                         onClick = { editProfile = p },
                     ) { Box(Modifier.size(14.dp).clip(CircleShape).background(Color(p.color))) }
@@ -556,12 +557,13 @@ private fun ProfileDialog(p: ProfileEntity, onDismiss: () -> Unit, onSave: (Prof
     var tSys by remember { mutableStateOf(p.targetSys?.toString() ?: "") }
     var tDia by remember { mutableStateOf(p.targetDia?.toString() ?: "") }
     var born by remember { mutableStateOf(p.birthYear?.toString() ?: "") }
+    var arm by remember { mutableStateOf(p.usualArm ?: "") }
     val bornYear = born.toIntOrNull()?.takeIf { it in 1900..java.time.LocalDate.now().year }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit person") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name (shown on reports)") }, singleLine = true)
                 OutlinedTextField(
                     born, { born = it.filter(Char::isDigit).take(4) }, label = { Text("Year of birth (optional)") }, singleLine = true,
@@ -579,6 +581,9 @@ private fun ProfileDialog(p: ProfileEntity, onDismiss: () -> Unit, onSave: (Prof
                 }
                 Text("Monitor user", style = MaterialTheme.typography.labelLarge)
                 SlidingPills(listOf(0, 1, 2), slot ?: 0, { slot = if (it == 0) null else it }, { if (it == 0) "None" else "User $it" })
+                Text("Usual arm", style = MaterialTheme.typography.labelLarge)
+                Text("Shown on reports. A 'left arm' or 'right arm' tag on a reading overrides it.", style = MaterialTheme.typography.bodySmall, color = Bp.colors.muted)
+                SlidingPills(listOf("", "left", "right"), arm, { arm = it }, { when (it) { "left" -> "Left"; "right" -> "Right"; else -> "Not set" } })
                 Text("Personal target (optional)", style = MaterialTheme.typography.labelLarge)
                 Text("A goal you agreed with your doctor, drawn as a line on charts.", style = MaterialTheme.typography.bodySmall, color = Bp.colors.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -589,7 +594,7 @@ private fun ProfileDialog(p: ProfileEntity, onDismiss: () -> Unit, onSave: (Prof
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && (born.isEmpty() || bornYear != null), onClick = {
-                onSave(p.copy(name = name.trim(), color = color, targetSys = tSys.toIntOrNull(), targetDia = tDia.toIntOrNull(), birthYear = bornYear), slot)
+                onSave(p.copy(name = name.trim(), color = color, targetSys = tSys.toIntOrNull(), targetDia = tDia.toIntOrNull(), birthYear = bornYear, usualArm = arm.ifEmpty { null }), slot)
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

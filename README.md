@@ -39,7 +39,12 @@ from busy shared IPs, so cache `~/.m2` in CI.
   filters, notes and tags, swipe to delete (hand-entered) or leave out of averages, with undo.
   Hand entry uses number wheels pre-set to your last reading.
 - **Insights:** averages, morning vs evening, band distribution, time of day, variability.
-- **Reports:** A4 PDF for a doctor (summary, daily chart, weekly table, every reading), CSV.
+- **Reports:** A4 PDF for a doctor: summary then readings, readings then summary, readings only
+  or summary only. The readings table shows the arm (a reading's "left/right arm" tag, else the
+  person's usual arm). CSV export adds `arm` and the raw 16-byte record in hex.
+- **Monitor symbols:** the AFib and cuff-wrap symbols aren't decoded yet (PROTOCOL.md §9). On a
+  synced reading, tick what the monitor showed; a CSV export with those ticks and the raw bytes
+  is what's needed to find the bits.
 - **Reminders:** morning and evening notifications, skipped once everyone has measured.
 - **Auto-sync (Android 12+):** Settings → *Sync automatically* links the monitor through Android's
   companion-device service. Whenever the monitor advertises, Android wakes the app, which syncs in

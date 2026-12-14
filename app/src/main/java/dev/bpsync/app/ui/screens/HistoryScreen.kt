@@ -175,6 +175,13 @@ class HistoryViewModel @Inject constructor(
     }
 }
 
+/**
+ * Symbols the HEM-7361T shows whose bits in the record are not decoded yet (PROTOCOL.md §9).
+ * Tagging readings with them, then exporting the CSV (it carries the raw bytes), is how the bits
+ * get found.
+ */
+val MONITOR_SYMBOL_TAGS = listOf("monitor showed AFib", "monitor showed cuff OK", "monitor showed cuff loose")
+
 val SUGGESTED_TAGS = listOf("after coffee", "after exercise", "stressed", "relaxed", "left arm", "right arm", "missed meds", "after meds", "poor sleep", "travel")
 
 @Composable
@@ -491,9 +498,25 @@ private fun ReadingSheet(r: ReadingEntity, s: Settings, onDismiss: () -> Unit, o
             Eyebrow("Tags")
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.revealIn(4)) {
-                (SUGGESTED_TAGS + tags.filter { it !in SUGGESTED_TAGS }).forEach { t ->
+                (SUGGESTED_TAGS + tags.filter { it !in SUGGESTED_TAGS && it !in MONITOR_SYMBOL_TAGS }).forEach { t ->
                     TagChip(t, selected = t in tags, color = MaterialTheme.colorScheme.secondary) {
                         tags = if (t in tags) tags - t else tags + t
+                    }
+                }
+            }
+            if (r.source == "ble") {
+                Spacer(Modifier.height(14.dp))
+                Eyebrow("On the monitor's screen")
+                Text(
+                    "Tick the symbols the monitor showed. The app can't read them yet; your ticks help decode them.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MONITOR_SYMBOL_TAGS.forEach { t ->
+                        TagChip(t.removePrefix("monitor showed "), selected = t in tags, color = MaterialTheme.colorScheme.tertiary) {
+                            tags = if (t in tags) tags - t else tags + t
+                        }
                     }
                 }
             }

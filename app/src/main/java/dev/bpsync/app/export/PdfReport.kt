@@ -23,10 +23,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** What the PDF contains, and in which order. */
+enum class ReportLayout(val label: String, val summary: Boolean, val readings: Boolean, val readingsFirst: Boolean) {
+    SUMMARY_THEN_READINGS("Summary, then readings", true, true, false),
+    READINGS_THEN_SUMMARY("Readings, then summary", true, true, true),
+    READINGS_ONLY("Readings only", false, true, true),
+    SUMMARY_ONLY("Summary only", true, false, false),
+}
+
 data class ReportOptions(
     val from: LocalDate,
     val to: LocalDate,
-    val includeTable: Boolean = true,
+    val layout: ReportLayout = ReportLayout.SUMMARY_THEN_READINGS,
     val includeWeekly: Boolean = true,
     val includeExcluded: Boolean = false,
     val morningStart: Int = 4, val morningEnd: Int = 12,
@@ -72,20 +80,43 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
     private sealed interface PageSpec {
         data object Overview : PageSpec
         data class Weekly(val rows: List<dev.bpsync.app.stats.WeekRow>, val first: Boolean) : PageSpec
-        data class Table(val rows: List<ReadingEntity>, val first: Boolean) : PageSpec
+        /** [withHeader]: the report's first page, so it carries the patient and period header. */
+        data class Table(val rows: List<ReadingEntity>, val first: Boolean, val withHeader: Boolean) : PageSpec
     }
 
     private val rowH = 15f
     private val tableCapacity = ((H - 2 * M - 60f) / rowH).toInt()
 
+    /** Rows the patient/period header takes on a readings page. */
+    private val headerRows = 6
+
+    private val usualArm = profile.usualArm
+    private val showArm = readings.any { it.arm(usualArm) != null }
+
     private val plan: List<PageSpec> by lazy {
         val weekly = BpStats.weekly(readings, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
-        buildList {
+        val summary = buildList {
             add(PageSpec.Overview)
             if (o.includeWeekly && weekly.isNotEmpty()) weekly.chunked(34).forEachIndexed { i, c -> add(PageSpec.Weekly(c, i == 0)) }
-            if (o.includeTable && readings.isNotEmpty()) {
-                readings.sortedByDescending { it.measuredAt }.chunked(tableCapacity).forEachIndexed { i, c -> add(PageSpec.Table(c, i == 0)) }
+        }
+        val tableFirst = o.layout.readingsFirst || !o.layout.summary
+        val table = buildList<PageSpec> {
+            if (!o.layout.readings || readings.isEmpty()) return@buildList
+            var rest = readings.sortedByDescending { it.measuredAt }
+            var first = true
+            while (rest.isNotEmpty()) {
+                val header = first && tableFirst
+                val n = if (header) tableCapacity - headerRows else tableCapacity
+                add(PageSpec.Table(rest.take(n), first, header))
+                rest = rest.drop(n)
+                first = false
             }
+        }
+        when {
+            !o.layout.summary -> table.ifEmpty { listOf(PageSpec.Overview) }
+            !o.layout.readings -> summary
+            o.layout.readingsFirst -> table + summary
+            else -> summary + table
         }
     }
 
@@ -115,7 +146,7 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
                 timeOfDay(c, y + 18f)
             }
             is PageSpec.Weekly -> weeklyPage(c, spec.rows, spec.first)
-            is PageSpec.Table -> tablePage(c, spec.rows, spec.first)
+            is PageSpec.Table -> tablePage(c, spec.rows, spec.first, spec.withHeader)
         }
         footer(c, index + 1, plan.size)
     }
@@ -142,14 +173,20 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         }
     }
 
-    private fun tablePage(c: Canvas, chunk: List<ReadingEntity>, first: Boolean) {
-        var y = M + 10f
-        c.drawText(if (first) "All readings" else "All readings (continued)", M, y, paint(size = 15f, bold = true))
-        y += 22f
-        val cols = floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 315f, M + 375f)
-        listOf("Date", "Time", "SYS", "DIA", "Pulse", "Flags", "Note").forEachIndexed { k, h ->
-            c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
+    private fun tablePage(c: Canvas, chunk: List<ReadingEntity>, first: Boolean, withHeader: Boolean) {
+        var y = if (withHeader) header(c) + 28f else M + 10f
+        val title = when {
+            !first -> "All readings (continued)"
+            withHeader -> "All readings · ${readings.size}"
+            else -> "All readings"
         }
+        c.drawText(title, M, y, paint(size = 15f, bold = true))
+        y += 22f
+        // Date, Time, SYS, DIA, Pulse, [Arm], Flags, Note
+        val cols = if (showArm) floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 312f, M + 350f, M + 410f)
+        else floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, -1f, M + 315f, M + 375f)
+        val heads = listOf("Date", "Time", "SYS", "DIA", "Pulse", "Arm", "Flags", "Note")
+        heads.forEachIndexed { k, h -> if (cols[k] >= 0) c.drawText(h, cols[k], y, paint(mute, 9f, bold = true)) }
         y += 6f
         c.drawLine(M, y, W - M, y, stroke.apply { color = line; strokeWidth = 0.6f; pathEffect = null })
         y += 12f
@@ -170,15 +207,18 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             c.drawText("${r.systolic}", cols[2], y, paint(size = 9.5f, bold = true))
             c.drawText("${r.diastolic}", cols[3], y, paint(size = 9.5f, bold = true))
             c.drawText("${r.pulse}", cols[4], y, paint(size = 9.5f))
+            if (showArm) r.arm(usualArm)?.let { c.drawText(if (it == "left") "Left" else "Right", cols[5], y, paint(size = 9f)) }
             val flags = buildList {
                 if (r.irregularHeartbeat) add("IHB")
                 if (r.bodyMovement) add("MOV")
                 if (r.excluded) add("excl.")
                 if (r.source == "manual") add("manual")
             }.joinToString(" ")
-            c.drawText(flags, cols[5], y, paint(mute, 8.5f))
-            val note = listOfNotNull(r.note, r.tags).joinToString(" · ")
-            c.drawText(ellipsize(note, W - M - cols[6], paint(mute, 8.5f)), cols[6], y, paint(mute, 8.5f))
+            c.drawText(flags, cols[6], y, paint(mute, 8.5f))
+            // The arm has its own column, so its tag isn't repeated in the notes.
+            val tags = r.tagList.filter { !showArm || (it != ReadingEntity.ARM_LEFT && it != ReadingEntity.ARM_RIGHT) }
+            val note = (listOfNotNull(r.note) + tags).joinToString(" · ")
+            c.drawText(ellipsize(note, W - M - cols[7], paint(mute, 8.5f)), cols[7], y, paint(mute, 8.5f))
             y += rowH
         }
     }
@@ -193,7 +233,7 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
     private fun header(c: Canvas): Float {
         fill.color = accent
         c.drawRoundRect(RectF(M, M, M + 6f, M + 62f), 3f, 3f, fill)
-        c.drawText("Blood pressure report", M + 16f, M + 16f, paint(size = 20f, bold = true))
+        c.drawText(if (o.layout.summary) "Blood pressure report" else "Blood pressure readings", M + 16f, M + 16f, paint(size = 20f, bold = true))
         // Patient block (left) and period block (right).
         c.drawText("PATIENT", M + 16f, M + 36f, paint(mute, 7.5f, bold = true).apply { letterSpacing = 0.08f })
         val name = paint(size = 14f, bold = true)

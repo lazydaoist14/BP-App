@@ -283,8 +283,20 @@ class ScreenSnapshots {
     @Test fun pdf_page_3() = pdfPage(2)
 
     /** One A4 page at 2x, shown at 1:1 so the snapshot is readable. */
-    private fun pdfPage(index: Int) {
-        val report = PdfReport(profiles[0], readings, ReportOptions(from = LocalDate.now().minusDays(29), to = LocalDate.now()))
+    /** Readings only: the first page carries the patient header; arm from the usual arm and tags. */
+    @Test fun pdf_readings_only() = pdfPage(
+        0, ReportOptions(from = LocalDate.now().minusDays(29), to = LocalDate.now(), layout = dev.bpsync.app.export.ReportLayout.READINGS_ONLY),
+        profiles[0].copy(usualArm = "left"),
+        readings.mapIndexed { i, r -> if (i % 9 == 0) r.copy(tags = "right arm") else r },
+    )
+
+    private fun pdfPage(
+        index: Int,
+        options: ReportOptions = ReportOptions(from = LocalDate.now().minusDays(29), to = LocalDate.now()),
+        profile: ProfileEntity = profiles[0],
+        rows: List<ReadingEntity> = readings,
+    ) {
+        val report = PdfReport(profile, rows, options)
         if (index >= report.pageCount) return
         val scale = 2
         val bmp = Bitmap.createBitmap(report.pageWidth * scale, report.pageHeight * scale, Bitmap.Config.ARGB_8888)

@@ -104,6 +104,34 @@ class DataFlowTest {
         assertEquals(dev.bpsync.app.sync.AutoSyncService::class.java.name, found.single().serviceInfo.name)
     }
 
+    @Test fun everyReportLayoutHasTheRightPagesAndDraws() {
+        val today = java.time.LocalDate.now()
+        val dad = dev.bpsync.app.data.ProfileEntity(1, "Dad", -1, 1, usualArm = "left")
+        val rows = (0 until 120).map { i ->
+            dev.bpsync.app.data.ReadingEntity(
+                deviceId = "AA", userSlot = 1, profileId = 1, measuredAt = today.minusDays(i / 4L).atTime(7 + (i % 4) * 4, 15),
+                zoneId = "Asia/Kolkata", systolic = 120 + i % 15, diastolic = 78 + i % 7, pulse = 68, irregularHeartbeat = false,
+                bodyMovement = false, raw = null, source = "ble", syncedAt = java.time.Instant.now(),
+            )
+        }
+        fun report(l: dev.bpsync.app.export.ReportLayout) =
+            dev.bpsync.app.export.PdfReport(dad, rows, dev.bpsync.app.export.ReportOptions(from = today.minusDays(29), to = today, layout = l))
+        val pages = dev.bpsync.app.export.ReportLayout.entries.associateWith { report(it).pageCount }
+        val summaryOnly = pages.getValue(dev.bpsync.app.export.ReportLayout.SUMMARY_ONLY)
+        val readingsOnly = pages.getValue(dev.bpsync.app.export.ReportLayout.READINGS_ONLY)
+        val both = pages.getValue(dev.bpsync.app.export.ReportLayout.SUMMARY_THEN_READINGS)
+        assertTrue("$pages", readingsOnly >= 2 && summaryOnly >= 1)
+        // Readings first carry the header, which can push one more page.
+        assertTrue("$pages", pages.getValue(dev.bpsync.app.export.ReportLayout.READINGS_THEN_SUMMARY) in both..both + 1)
+        assertTrue("$pages", summaryOnly + readingsOnly in both..both + 1)
+        // Robolectric's PdfDocument is a stub, so draw every page of every layout onto a plain canvas.
+        dev.bpsync.app.export.ReportLayout.entries.forEach { l ->
+            val rep = report(l)
+            val bmp = android.graphics.Bitmap.createBitmap(rep.pageWidth, rep.pageHeight, android.graphics.Bitmap.Config.ARGB_8888)
+            repeat(rep.pageCount) { i -> rep.drawPage(android.graphics.Canvas(bmp), i) }
+        }
+    }
+
     @Test fun syncStoresEverythingAndResyncAddsNothing() = runBlocking {
         val m = syncManager()
         val first = syncAndWait(m)
