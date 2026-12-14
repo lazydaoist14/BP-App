@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -484,93 +485,112 @@ private fun ReadingSheet(r: ReadingEntity, s: Settings, onDismiss: () -> Unit, o
     var note by remember { mutableStateOf(r.note ?: "") }
     var tags by remember { mutableStateOf(r.tagList.toSet()) }
     var excluded by remember { mutableStateOf(r.excluded) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val c = Bp.colors
-    val band = s.guideline.bands.getOrNull(s.guideline.classify(r.systolic, r.diastolic))
 
     // Closing the sheet any way (Back, swipe down, tap outside) keeps the changes, like Save.
     fun close() { editedReading(r, note, tags, excluded)?.let(onSave) ?: onDismiss() }
 
     ModalBottomSheet(onDismissRequest = ::close, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Eyebrow(r.measuredAt.format(Fmt.dateTime))
-            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.revealIn(0)) {
-                Text("${r.systolic}", style = MaterialTheme.typography.displayMedium, color = c.sys)
-                Text("/", style = MaterialTheme.typography.displayMedium, color = c.muted)
-                Text("${r.diastolic}", style = MaterialTheme.typography.displayMedium, color = c.dia)
-                Spacer(Modifier.width(8.dp))
-                Text("mmHg · ${r.pulse} bpm", style = MaterialTheme.typography.bodyMedium, color = c.muted, modifier = Modifier.padding(bottom = 10.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.revealIn(1)) {
-                if (band != null) FlagChip(band.name, Color(band.color))
-                if (r.irregularHeartbeat) FlagChip("Irregular heartbeat", c.warning)
-                if (r.bodyMovement) FlagChip("Body movement", c.muted)
-                FlagChip(
-                    when (r.source) { "ble" -> "From monitor · User ${r.userSlot}"; "manual" -> "Entered by hand"; else -> "Imported" },
-                    MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth().revealIn(2), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniStat("Pulse pressure", "${r.systolic - r.diastolic}", Modifier.weight(1f))
-                MiniStat("Mean arterial", "${(r.systolic + 2 * r.diastolic) / 3}", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(18.dp))
-            OutlinedTextField(
-                note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth().revealIn(3),
-                shape = RoundedCornerShape(16.dp), minLines = 2,
+        ReadingDetails(r, s, note, { note = it }, tags, { tags = it }, excluded, { excluded = it }, ::close, onDelete)
+    }
+}
+
+/** The reading sheet's content. Scrolls, so Save and Delete stay reachable on short screens. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReadingDetails(
+    r: ReadingEntity,
+    s: Settings,
+    note: String,
+    onNote: (String) -> Unit,
+    tags: Set<String>,
+    onTags: (Set<String>) -> Unit,
+    excluded: Boolean,
+    onExcluded: (Boolean) -> Unit,
+    onClose: () -> Unit,
+    onDelete: (ReadingEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    val c = Bp.colors
+    val band = s.guideline.bands.getOrNull(s.guideline.classify(r.systolic, r.diastolic))
+    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Eyebrow(r.measuredAt.format(Fmt.dateTime))
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.revealIn(0)) {
+            Text("${r.systolic}", style = MaterialTheme.typography.displayMedium, color = c.sys)
+            Text("/", style = MaterialTheme.typography.displayMedium, color = c.muted)
+            Text("${r.diastolic}", style = MaterialTheme.typography.displayMedium, color = c.dia)
+            Spacer(Modifier.width(8.dp))
+            Text("mmHg · ${r.pulse} bpm", style = MaterialTheme.typography.bodyMedium, color = c.muted, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.revealIn(1)) {
+            if (band != null) FlagChip(band.name, Color(band.color))
+            if (r.irregularHeartbeat) FlagChip("Irregular heartbeat", c.warning)
+            if (r.bodyMovement) FlagChip("Body movement", c.muted)
+            FlagChip(
+                when (r.source) { "ble" -> "From monitor · User ${r.userSlot}"; "manual" -> "Entered by hand"; else -> "Imported" },
+                MaterialTheme.colorScheme.onSurface,
             )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().revealIn(2), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MiniStat("Pulse pressure", "${r.systolic - r.diastolic}", Modifier.weight(1f))
+            MiniStat("Mean arterial", "${(r.systolic + 2 * r.diastolic) / 3}", Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(18.dp))
+        OutlinedTextField(
+            note, onNote, label = { Text("Note") }, modifier = Modifier.fillMaxWidth().revealIn(3),
+            shape = RoundedCornerShape(16.dp), minLines = 2,
+        )
+        Spacer(Modifier.height(14.dp))
+        Eyebrow("Tags")
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.revealIn(4)) {
+            (SUGGESTED_TAGS + tags.filter { it !in SUGGESTED_TAGS && it !in MONITOR_SYMBOL_TAGS }).forEach { t ->
+                TagChip(t, selected = t in tags, color = MaterialTheme.colorScheme.secondary) {
+                    onTags(tags.toggleTag(t))
+                }
+            }
+        }
+        if (r.source == "ble") {
             Spacer(Modifier.height(14.dp))
-            Eyebrow("Tags")
+            Eyebrow("On the monitor's screen")
+            Text(
+                "Tick the symbols the monitor showed. The app can't read them yet; your ticks help decode them.",
+                style = MaterialTheme.typography.bodySmall, color = c.muted,
+            )
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.revealIn(4)) {
-                (SUGGESTED_TAGS + tags.filter { it !in SUGGESTED_TAGS && it !in MONITOR_SYMBOL_TAGS }).forEach { t ->
-                    TagChip(t, selected = t in tags, color = MaterialTheme.colorScheme.secondary) {
-                        tags = tags.toggleTag(t)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MONITOR_SYMBOL_TAGS.forEach { t ->
+                    TagChip(t.removePrefix("monitor showed "), selected = t in tags, color = MaterialTheme.colorScheme.tertiary) {
+                        onTags(tags.toggleTag(t))
                     }
                 }
             }
-            if (r.source == "ble") {
-                Spacer(Modifier.height(14.dp))
-                Eyebrow("On the monitor's screen")
-                Text(
-                    "Tick the symbols the monitor showed. The app can't read them yet; your ticks help decode them.",
-                    style = MaterialTheme.typography.bodySmall, color = c.muted,
-                )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MONITOR_SYMBOL_TAGS.forEach { t ->
-                        TagChip(t.removePrefix("monitor showed "), selected = t in tags, color = MaterialTheme.colorScheme.tertiary) {
-                            tags = tags.toggleTag(t)
-                        }
-                    }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Leave out of averages", style = MaterialTheme.typography.bodyLarge)
+                Text("For readings you know were off (cuff slipped, just climbed stairs)", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+            Switch(excluded, onExcluded)
+        }
+        if (r.raw != null) {
+            Spacer(Modifier.height(10.dp))
+            Text("Raw record ${r.raw.joinToString("") { "%02x".format(it) }}", style = MaterialTheme.typography.labelSmall, color = c.muted.copy(alpha = 0.7f))
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (r.source != "ble") {
+                TextButton(onClick = { if (confirmDelete) onDelete(r) else confirmDelete = true }, modifier = Modifier.shake(if (confirmDelete) true else null)) {
+                    Icon(Icons.Rounded.DeleteOutline, null, tint = c.danger)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (confirmDelete) "Tap again to delete" else "Delete", color = c.danger)
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text("Leave out of averages", style = MaterialTheme.typography.bodyLarge)
-                    Text("For readings you know were off (cuff slipped, just climbed stairs)", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                }
-                Switch(excluded, { excluded = it })
-            }
-            if (r.raw != null) {
-                Spacer(Modifier.height(10.dp))
-                Text("Raw record ${r.raw.joinToString("") { "%02x".format(it) }}", style = MaterialTheme.typography.labelSmall, color = c.muted.copy(alpha = 0.7f))
-            }
-            Spacer(Modifier.height(20.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (r.source != "ble") {
-                    TextButton(onClick = { if (confirmDelete) onDelete(r) else confirmDelete = true }, modifier = Modifier.shake(if (confirmDelete) true else null)) {
-                        Icon(Icons.Rounded.DeleteOutline, null, tint = c.danger)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (confirmDelete) "Tap again to delete" else "Delete", color = c.danger)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                PillButton("Save", onClick = ::close)
-            }
+            Spacer(Modifier.weight(1f))
+            PillButton("Save", onClick = onClose)
         }
     }
 }

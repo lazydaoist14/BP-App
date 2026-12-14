@@ -19,6 +19,10 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import dev.bpsync.app.ui.components.WheelPicker
 import dev.bpsync.app.data.ProfileEntity
@@ -75,6 +79,28 @@ class InteractionTest {
                 { t, s, d, p, n -> added += listOf(t, s, d, p, n) },
             )
         }
+    }
+
+    /**
+     * Reported on a phone: the reading sheet's Save button wasn't visible. The content is taller
+     * than the sheet, so it has to scroll. Shown in a box the height of an open sheet on a phone.
+     */
+    @Test fun readingSheetScrollsToSaveAndKeepsTheArmTag() {
+        var tags by androidx.compose.runtime.mutableStateOf(emptySet<String>())
+        var closed = 0
+        rule.setContent {
+            BpTheme(ThemeMode.LIGHT) {
+                Box(Modifier.width(411.dp).height(640.dp)) {
+                    dev.bpsync.app.ui.screens.ReadingDetails(
+                        fromMonitor.copy(raw = ByteArray(16)), Settings(), "", {}, tags, { tags = it }, false, {}, { closed++ }, {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("left arm").performClick()
+        rule.onNodeWithText("Save").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(setOf("left arm"), tags)
+        assertEquals(1, closed)
     }
 
     @Test fun swipeDeletesHandEnteredAndLeavesOutMonitorReadings() {

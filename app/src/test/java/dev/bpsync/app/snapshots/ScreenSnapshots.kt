@@ -219,6 +219,20 @@ class ScreenSnapshots {
         Themed { OnboardingContent({}, {}, initialPage = 2) }
     }
 
+    /** The reading sheet's whole content, to judge its height against a phone screen. */
+    @Test fun reading_sheet() = paparazzi.snapshot {
+        Themed {
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).requiredHeight(1100.dp)) {
+                    dev.bpsync.app.ui.screens.ReadingDetails(
+                        readings.first().copy(tags = "left arm,after coffee"), settings, "Felt rushed", {},
+                        setOf("left arm", "after coffee"), {}, false, {}, {}, {},
+                    )
+                }
+            }
+        }
+    }
+
     @Test fun settings_1() = settingsSlice(0)
     @Test fun settings_2() = settingsSlice(1)
     @Test fun settings_3() = settingsSlice(2)
