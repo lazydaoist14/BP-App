@@ -185,6 +185,13 @@ class HistoryViewModel @Inject constructor(
  */
 val MONITOR_SYMBOL_TAGS = listOf("monitor showed AFib", "monitor showed cuff OK", "monitor showed cuff loose")
 
+/** [r] with the sheet's edits applied, or null when nothing changed. */
+fun editedReading(r: ReadingEntity, note: String, tags: Set<String>, excluded: Boolean): ReadingEntity? {
+    val e = r.copy(note = note.trim().ifEmpty { null }, tags = tags.joinToString(",").ifEmpty { null }, excluded = excluded)
+    val same = e.note == r.note && e.tagList.toSet() == r.tagList.toSet() && e.excluded == r.excluded
+    return if (same) null else e
+}
+
 /** Toggles [t]; left and right arm exclude each other. */
 fun Set<String>.toggleTag(t: String): Set<String> = when {
     t in this -> this - t
@@ -481,7 +488,10 @@ private fun ReadingSheet(r: ReadingEntity, s: Settings, onDismiss: () -> Unit, o
     val c = Bp.colors
     val band = s.guideline.bands.getOrNull(s.guideline.classify(r.systolic, r.diastolic))
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surface) {
+    // Closing the sheet any way (Back, swipe down, tap outside) keeps the changes, like Save.
+    fun close() { editedReading(r, note, tags, excluded)?.let(onSave) ?: onDismiss() }
+
+    ModalBottomSheet(onDismissRequest = ::close, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Eyebrow(r.measuredAt.format(Fmt.dateTime))
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.revealIn(0)) {
@@ -559,9 +569,7 @@ private fun ReadingSheet(r: ReadingEntity, s: Settings, onDismiss: () -> Unit, o
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                PillButton("Save", onClick = {
-                    onSave(r.copy(note = note.trim().ifEmpty { null }, tags = tags.joinToString(",").ifEmpty { null }, excluded = excluded))
-                })
+                PillButton("Save", onClick = ::close)
             }
         }
     }

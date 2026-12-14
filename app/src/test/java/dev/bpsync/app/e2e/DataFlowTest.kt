@@ -22,6 +22,7 @@ import dev.bpsync.app.sync.SyncState
 import dev.bpsync.app.ui.components.Toaster
 import dev.bpsync.app.ui.screens.ActiveProfile
 import dev.bpsync.app.ui.screens.HistoryViewModel
+import dev.bpsync.app.ui.screens.toggleTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -148,6 +149,32 @@ class DataFlowTest {
         val second = syncAndWait(m)
         assertEquals(0, (second as SyncState.Done).added)
         assertEquals(all.size, repo.allReadings().size)
+    }
+
+    /** Reported on a phone: ticking "left arm" and going back didn't keep the tag. */
+    @Test fun armTagIsKeptWhenTheSheetIsClosed() = runBlocking {
+        syncAndWait(syncManager())
+        val vm = HistoryViewModel(ActiveProfile(repo, settings), repo, settings, Toaster())
+        val profileId = repo.allProfiles().first().id
+        settings.update { it.copy(activeProfileId = profileId) }
+        withTimeout(5_000) { vm.ui.first { it.count > 0 } }
+        val r = repo.listFor(profileId).first { it.source == "ble" }
+
+        // What closing the sheet does: nothing changed → nothing to save.
+        assertNull(dev.bpsync.app.ui.screens.editedReading(r, r.note ?: "", r.tagList.toSet(), r.excluded))
+        // Ticking "left arm", then closing → saved.
+        val tags = r.tagList.toSet().toggleTag("left arm")
+        val edited = dev.bpsync.app.ui.screens.editedReading(r, r.note ?: "", tags, r.excluded)
+        assertNotNull(edited)
+        vm.save(edited!!).join()
+
+        val shown = withTimeout(5_000) {
+            vm.ui.first { u -> u.days.flatMap { it.second }.any { it.id == r.id && "left arm" in it.tagList } }
+        }
+        val row = shown.days.flatMap { it.second }.first { it.id == r.id }
+        assertEquals("left", row.arm(shown.usualArm))
+        // Right replaces left.
+        assertEquals(setOf("right arm"), setOf("left arm").toggleTag("right arm"))
     }
 
     @Test fun deleteUndoAndExcludeUndoThroughTheViewModel() = runBlocking {
