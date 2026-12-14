@@ -110,7 +110,7 @@ class SyncManager @Inject constructor(
         if (!scanner.isBluetoothOn) throw IllegalStateException("bt off")
 
         _state.value = SyncState.Searching(pairing = false)
-        // Wait until the monitor advertises (the user presses its Bluetooth button).
+        // Wait until the monitor advertises: after a measurement, or after a short press of its Bluetooth button.
         val hit = withTimeoutOrNull(60_000) { scanner.scan(address = address).first { it.address.equals(address, ignoreCase = true) } }
             ?: throw OmronException.Timeout("search")
         val log = syncLog.begin("sync")
@@ -196,7 +196,7 @@ class SyncManager @Inject constructor(
         e is IllegalStateException && e.message == "not paired" -> SyncState.Failed("No monitor paired", "Pair your monitor first (Settings → Device).")
         e is OmronException.Timeout && e.message == "search" -> SyncState.Failed(
             "Monitor not found",
-            "Short-press the Bluetooth button on the monitor so its BT symbol blinks, then sync again. Force-stop other BP apps.",
+            "Sync right after a measurement while the monitor is on, or short-press its Bluetooth button. Force-stop other BP apps.",
         )
         e is OmronException.WrongKey -> SyncState.Failed("Key mismatch", "Another app re-paired the monitor. Pair again: hold the Bluetooth button until -P- blinks.")
         e is OmronException.NotInPairingMode -> SyncState.Failed("Not in pairing mode", "Hold the monitor's Bluetooth button until -P- blinks, then try again.")

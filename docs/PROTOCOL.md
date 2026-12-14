@@ -33,6 +33,7 @@ The monitor does **not** use the standard Bluetooth Blood Pressure Service (0x18
 |---|---|---|
 | Pairing mode | Hold the Bluetooth button until **-P-** blinks | First-time key programming and OS bonding |
 | Transfer mode | Short-press the Bluetooth button (the BT icon blinks) | Normal sync |
+| After a measurement | Nothing: the monitor advertises while it's still on (observed Dec 2026 on the owner's HEM-7361T: background sync started with no button press) | Normal sync, auto-sync |
 
 The monitor advertises for only about 30–60 seconds, then switches off. It also cannot be connected if another app (for example Omron Connect) is holding the connection.
 

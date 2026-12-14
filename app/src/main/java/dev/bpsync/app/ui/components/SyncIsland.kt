@@ -124,7 +124,7 @@ fun SyncIsland(
                             base = on.copy(alpha = 0.55f), highlight = on,
                         )
                         Text(
-                            if (s.pairing) "Hold Bluetooth until -P- blinks" else "Short-press its Bluetooth button",
+                            if (s.pairing) "Hold Bluetooth until -P- blinks" else "Measure, or short-press its Bluetooth button",
                             color = on.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall,
                         )
                     }

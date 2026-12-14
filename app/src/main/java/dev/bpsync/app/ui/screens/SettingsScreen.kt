@@ -437,9 +437,9 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
         title = { Text("Sync automatically") },
         text = {
             Text(
-                "Short-press the Bluetooth button on the monitor so its BT symbol blinks, then tap Continue. " +
+                "Take a measurement (or short-press the monitor's Bluetooth button), then tap Continue while the monitor is still on. " +
                     "Android will ask to let BP Sync connect to it.\n\n" +
-                    "After that, whenever the monitor turns its Bluetooth on, your phone syncs on its own and shows a notification. " +
+                    "After that, your phone syncs on its own after each measurement and shows a notification. " +
                     "You don't need to open the app."
             )
         },

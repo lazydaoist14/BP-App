@@ -383,7 +383,7 @@ private fun EmptyHome(paired: Boolean, onPair: () -> Unit, onSync: () -> Unit) {
         AnimatedVisibility(true, enter = fadeIn(tween(400, 300)) + slideInVertically(tween(400, 300)) { it / 3 }, exit = fadeOut()) {
             Column {
                 Text(
-                    if (paired) "Take a measurement, short-press the monitor's Bluetooth button, then pull down or tap the island to sync."
+                    if (paired) "Take a measurement, then tap the island to sync while the monitor is on. With Sync automatically on, it happens by itself."
                     else "Pairing takes about a minute. Hold the monitor's Bluetooth button until -P- blinks.",
                     style = MaterialTheme.typography.bodyMedium, color = Bp.colors.muted,
                 )

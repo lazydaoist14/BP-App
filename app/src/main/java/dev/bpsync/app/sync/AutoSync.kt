@@ -44,9 +44,9 @@ import javax.inject.Singleton
  * when it appears. That starts [AutoSyncService], a short foreground service that runs the normal
  * sync and posts the result.
  *
- * The monitor advertises only in transfer mode (PROTOCOL.md §1: short press of its Bluetooth
- * button). Whether it also advertises by itself after a measurement is not known for this model;
- * the "last seen" time recorded here is how the user finds out.
+ * The monitor advertises after a measurement while it is still on, and after a short press of its
+ * Bluetooth button (PROTOCOL.md §1). Auto-sync was confirmed working on an Android 16 phone with no
+ * button press. The "last seen" time recorded here helps diagnose it on other phones.
  */
 object AutoSyncRules {
     /** A wake-up this soon after a sync is the same advertising burst: ignore it. */
@@ -92,7 +92,7 @@ class CompanionLink @Inject constructor(@ApplicationContext private val context:
     /**
      * Asks Android to find the monitor and show its consent dialog. [onDialog] gets the dialog to
      * launch; the activity result says whether the user allowed it. The monitor must be
-     * advertising (Bluetooth button pressed) for Android to find it.
+     * advertising (just measured, or Bluetooth button pressed) for Android to find it.
      */
     fun request(address: String, onDialog: (IntentSender) -> Unit, onError: (String) -> Unit) {
         val m = cdm ?: return onError("Companion devices aren't available on this phone")

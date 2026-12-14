@@ -306,7 +306,7 @@ fun PairingContent(
                             Spacer(Modifier.height(24.dp))
                             TextReveal("Paired with ${st.name}", style = MaterialTheme.typography.headlineSmall)
                             Spacer(Modifier.height(8.dp))
-                            Text("That was the only time you need to pair. From now on: measure, short-press the Bluetooth button, and tap Sync.", style = MaterialTheme.typography.bodyMedium, color = c.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text("That was the only time you need to pair. From now on, measure and tap Sync. Turn on Sync automatically in Settings and even that happens by itself.", style = MaterialTheme.typography.bodyMedium, color = c.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(16.dp))
                             BpCard(Modifier.fillMaxWidth().aspectRatio(2.0f)) {
                                 MonitorIllustration(MonitorMode.SHORT_PRESS, Modifier.fillMaxSize())

@@ -185,7 +185,7 @@ class ScreenSnapshots {
                 SyncIsland(SyncState.Connecting, "", {}, {})
                 SyncIsland(SyncState.Working("Reading User 2", 0.73f), "", {}, {})
                 SyncIsland(SyncState.Done(3, 128, 82, true), "", {}, {})
-                SyncIsland(SyncState.Failed("Monitor not found", "Short-press the Bluetooth button on the monitor so its BT symbol blinks, then sync again."), "", {}, {})
+                SyncIsland(SyncState.Failed("Monitor not found", "Sync right after a measurement while the monitor is on, or short-press its Bluetooth button."), "", {}, {})
             }
         }
     }

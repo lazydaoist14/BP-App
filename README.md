@@ -48,9 +48,9 @@ from busy shared IPs, so cache `~/.m2` in CI.
 - **Reminders:** morning and evening notifications, skipped once everyone has measured.
 - **Auto-sync (Android 12+):** Settings → *Sync automatically* links the monitor through Android's
   companion-device service. Whenever the monitor advertises, Android wakes the app, which syncs in
-  a short foreground service and posts "3 new readings · latest 128/82". The monitor advertises
-  in transfer mode (short press of its Bluetooth button). Whether it also advertises by itself
-  after a measurement is untested on this model; the *last seen* line under the switch shows it.
+  a short foreground service and posts "3 new readings · latest 128/82". No button press is
+  needed: the monitor advertises after a measurement while it's on (confirmed on a HEM-7361T with
+  an Android 16 phone). A short press of its Bluetooth button also works.
 - **Backup:** JSON backup, optionally encrypted with a password; restore by merge or replace.
 
 Motion follows published timings from transitions.dev, beUI and affectUI, re-implemented in

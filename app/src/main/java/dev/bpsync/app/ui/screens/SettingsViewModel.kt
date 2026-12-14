@@ -119,7 +119,7 @@ class SettingsViewModel @Inject constructor(
             val address = settingsRepo.current().deviceAddress ?: return@launch fail("Pair your monitor first")
             if (link.isLinked(address)) return@launch onLinkResult(true)
             link.request(address, onDialog) { why ->
-                fail("Android couldn't find the monitor. Short-press its Bluetooth button and try again. ($why)")
+                fail("Android couldn't find the monitor. Take a measurement or short-press its Bluetooth button, then try again. ($why)")
             }
         }
     }
