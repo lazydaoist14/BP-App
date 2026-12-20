@@ -125,6 +125,12 @@ class DataFlowTest {
         // Readings first carry the header, which can push one more page.
         assertTrue("$pages", pages.getValue(dev.bpsync.app.export.ReportLayout.READINGS_THEN_SUMMARY) in both..both + 1)
         assertTrue("$pages", summaryOnly + readingsOnly in both..both + 1)
+        // One line per reading, arm included: 120 readings fit on 3 pages.
+        assertEquals(3, readingsOnly)
+        assertEquals(listOf("Date", "Time", "SYS/DIA", "Pulse", "Arm", "Flags", "Notes"), report(dev.bpsync.app.export.ReportLayout.READINGS_ONLY).columnNames)
+        val noFlags = dev.bpsync.app.export.PdfReport(dad.copy(usualArm = null), rows,
+            dev.bpsync.app.export.ReportOptions(from = today.minusDays(29), to = today, layout = dev.bpsync.app.export.ReportLayout.READINGS_ONLY, includeFlags = false))
+        assertEquals("no arm known and flags off", listOf("Date", "Time", "SYS/DIA", "Pulse", "Notes"), noFlags.columnNames)
         // Robolectric's PdfDocument is a stub, so draw every page of every layout onto a plain canvas.
         dev.bpsync.app.export.ReportLayout.entries.forEach { l ->
             val rep = report(l)

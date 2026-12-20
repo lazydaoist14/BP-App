@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
@@ -107,6 +108,7 @@ data class ReportForm(
     val layout: ReportLayout = ReportLayout.SUMMARY_THEN_READINGS,
     val includeWeekly: Boolean = true,
     val includeExcluded: Boolean = false,
+    val includeFlags: Boolean = true,
 )
 
 sealed interface ReportState {
@@ -169,7 +171,7 @@ class ReportsViewModel @Inject constructor(
                     val s = u.settings
                     val opts = ReportOptions(
                         from = u.range.first, to = u.range.second,
-                        layout = u.form.layout, includeWeekly = u.form.includeWeekly, includeExcluded = u.form.includeExcluded,
+                        layout = u.form.layout, includeWeekly = u.form.includeWeekly, includeExcluded = u.form.includeExcluded, includeFlags = u.form.includeFlags,
                         morningStart = s.morningStart, morningEnd = s.morningEnd, eveningStart = s.eveningStart, eveningEnd = s.eveningEnd,
                         guideline = s.guideline,
                     )
@@ -274,6 +276,9 @@ fun ReportsContent(
             if (ui.form.layout.summary) {
                 SwitchRow(Icons.Rounded.TableChart, "Weekly averages", "Morning and evening per week", ui.form.includeWeekly) { v -> onEdit { it.copy(includeWeekly = v) } }
             }
+            if (ui.form.layout.readings) {
+                SwitchRow(Icons.Rounded.Flag, "Flags column", "IHB, movement, monitor symbols, manual", ui.form.includeFlags) { v -> onEdit { it.copy(includeFlags = v) } }
+            }
             SwitchRow(Icons.Rounded.VisibilityOff, "Include left-out readings", "Readings you excluded from averages", ui.form.includeExcluded) { v -> onEdit { it.copy(includeExcluded = v) } }
         }
 
@@ -286,7 +291,8 @@ fun ReportsContent(
                 if (ui.settings.guideline == dev.bpsync.app.stats.Guideline.NONE) "Daily chart with highs and lows" else "Daily chart with ${ui.settings.guideline.label} reference lines",
                 "Time-of-day pattern and irregular-heartbeat count",
             )
-            val table = "Every reading: date, time, SYS/DIA, pulse, arm (when known), flags and notes"
+            val table = "Every reading, one line each: date, time, SYS/DIA, pulse, arm (when known), " +
+                (if (ui.form.includeFlags) "flags and notes" else "notes")
             val l = ui.form.layout
             (when {
                 !l.summary -> listOf("Patient and period on the first page", table)

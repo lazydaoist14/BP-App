@@ -37,6 +37,8 @@ data class ReportOptions(
     val layout: ReportLayout = ReportLayout.SUMMARY_THEN_READINGS,
     val includeWeekly: Boolean = true,
     val includeExcluded: Boolean = false,
+    /** IHB, movement, manual and the monitor-symbol tags in the readings table. */
+    val includeFlags: Boolean = true,
     val morningStart: Int = 4, val morningEnd: Int = 12,
     val eveningStart: Int = 17, val eveningEnd: Int = 24,
     val guideline: Guideline = Guideline.ACC_AHA_2017,
@@ -46,6 +48,9 @@ data class ReportOptions(
  * Doctor-ready statistics report drawn with [PdfDocument] on A4 pages (595 × 842 pt).
  * Page 1: summary, trend chart, distribution, time-of-day. Then weekly averages and every reading.
  */
+/** Tags the reading sheet adds for symbols seen on the monitor's screen, e.g. "monitor showed AFib". */
+private const val MONITOR_SYMBOL_PREFIX = "monitor showed "
+
 class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, private val o: ReportOptions) {
     private val readings = BpStats.between(all, o.from, o.to).let { if (o.includeExcluded) it else it.filter { r -> !r.excluded } }
     private val s: Summary = BpStats.summary(readings, o.guideline, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
@@ -92,8 +97,21 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
 
     private val usualArm = profile.usualArm
 
-    /** A reading with an arm gets a "Left arm"/"Right arm" pill under its values, so a taller row. */
-    private fun rowHeight(r: ReadingEntity) = if (r.arm(usualArm) != null) rowH + 11f else rowH
+    /** The Arm column only appears when some reading in the report has an arm. */
+    private val showArm by lazy { readings.any { it.arm(usualArm) != null } }
+
+    /** Readings-table columns: name to width (the last one takes the rest of the line). */
+    private val columns by lazy {
+        buildList {
+            add("Date" to 100f); add("Time" to 40f); add("SYS/DIA" to 62f); add("Pulse" to 38f)
+            if (showArm) add("Arm" to 46f)
+            if (o.includeFlags) add("Flags" to 66f)
+            add("Notes" to 0f)
+        }
+    }
+
+    /** The readings-table headers, in order. */
+    internal val columnNames: List<String> get() = columns.map { it.first }
 
     private val plan: List<PageSpec> by lazy {
         val weekly = BpStats.weekly(readings, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
@@ -110,7 +128,7 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
                 val header = first && tableFirst
                 var room = tableCapacity * rowH - if (header) headerHeight else 0f
                 var n = 0
-                while (n < rest.size && (n == 0 || rowHeight(rest[n]) <= room)) { room -= rowHeight(rest[n]); n++ }
+                while (n < rest.size && (n == 0 || rowH <= room)) { room -= rowH; n++ }
                 add(PageSpec.Table(rest.take(n), first, header))
                 rest = rest.drop(n)
                 first = false
@@ -186,9 +204,10 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         }
         c.drawText(title, M, y, paint(size = 15f, bold = true))
         y += 22f
-        val cols = floatArrayOf(M, M + 120f, M + 165f, M + 215f, M + 265f, M + 315f, M + 375f)
-        listOf("Date", "Time", "SYS", "DIA", "Pulse", "Flags", "Note").forEachIndexed { k, h ->
-            c.drawText(h, cols[k], y, paint(mute, 9f, bold = true))
+        val x = HashMap<String, Float>()
+        columns.fold(M) { at, (name, w) -> x[name] = at; at + w }
+        columns.forEach { (h, _) ->
+            c.drawText(h, x.getValue(h), y, paint(mute, 9f, bold = true))
         }
         y += 6f
         c.drawLine(M, y, W - M, y, stroke.apply { color = line; strokeWidth = 0.6f; pathEffect = null })
@@ -198,38 +217,43 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             val d = r.measuredAt.toLocalDate()
             if (d != lastDate) {
                 if (lastDate != null) c.drawLine(M, y - 10.5f, W - M, y - 10.5f, stroke.apply { color = line; strokeWidth = 0.4f })
-                c.drawText(d.format(rowDate), cols[0], y, paint(size = 9f))
+                c.drawText(d.format(rowDate), x.getValue("Date"), y, paint(size = 9f))
                 lastDate = d
             }
-            c.drawText(r.measuredAt.format(timeFmt), cols[1], y, paint(mute, 9f))
+            c.drawText(r.measuredAt.format(timeFmt), x.getValue("Time"), y, paint(mute, 9f))
+            val bp = x.getValue("SYS/DIA")
             val band = o.guideline.classify(r.systolic, r.diastolic)
             if (band >= 0) {
                 fill.color = o.guideline.bands[band].color
-                c.drawCircle(cols[2] - 6f, y - 3f, 2.6f, fill)
+                c.drawCircle(bp - 6f, y - 3f, 2.6f, fill)
             }
-            c.drawText("${r.systolic}", cols[2], y, paint(size = 9.5f, bold = true))
-            c.drawText("${r.diastolic}", cols[3], y, paint(size = 9.5f, bold = true))
-            c.drawText("${r.pulse}", cols[4], y, paint(size = 9.5f))
-            r.arm(usualArm)?.let { armPill(c, it, cols[2], y + 4f) }
-            val flags = buildList {
-                if (r.irregularHeartbeat) add("IHB")
-                if (r.bodyMovement) add("MOV")
-                if (r.excluded) add("excl.")
-                if (r.source == "manual") add("manual")
-            }.joinToString(" ")
-            c.drawText(flags, cols[5], y, paint(mute, 8.5f))
-            // The arm has its own pill, so its tag isn't repeated in the notes.
-            val tags = r.tagList.filter { it != ReadingEntity.ARM_LEFT && it != ReadingEntity.ARM_RIGHT }
+            c.drawText("${r.systolic}/${r.diastolic}", bp, y, paint(size = 9.5f, bold = true))
+            c.drawText("${r.pulse}", x.getValue("Pulse"), y, paint(size = 9.5f))
+            x["Arm"]?.let { ax -> r.arm(usualArm)?.let { armPill(c, it, ax, y - 7.5f) } }
+            val symbols = r.tagList.filter { it.startsWith(MONITOR_SYMBOL_PREFIX) }
+            x["Flags"]?.let { fx ->
+                val flags = buildList {
+                    if (r.irregularHeartbeat) add("IHB")
+                    if (r.bodyMovement) add("MOV")
+                    symbols.forEach { add(it.removePrefix(MONITOR_SYMBOL_PREFIX)) }
+                    if (r.excluded) add("excl.")
+                    if (r.source == "manual") add("manual")
+                }.joinToString(" ")
+                c.drawText(ellipsize(flags, columns.first { it.first == "Flags" }.second - 4f, paint(mute, 8.5f)), fx, y, paint(mute, 8.5f))
+            }
+            // Arm and monitor symbols have their own columns (or are hidden with the flags), so notes skip them.
+            val tags = r.tagList.filter { it != ReadingEntity.ARM_LEFT && it != ReadingEntity.ARM_RIGHT && it !in symbols }
             val note = (listOfNotNull(r.note) + tags).joinToString(" · ")
-            c.drawText(ellipsize(note, W - M - cols[6], paint(mute, 8.5f)), cols[6], y, paint(mute, 8.5f))
-            y += rowHeight(r)
+            val nx = x.getValue("Notes")
+            c.drawText(ellipsize(note, W - M - nx, paint(mute, 8.5f)), nx, y, paint(mute, 8.5f))
+            y += rowH  // one line per reading, so the table reads at a glance
         }
     }
 
     /** "Left arm"/"Right arm" pill whose top is at [top], left edge at [x]; colours match the app. */
     private fun armPill(c: Canvas, arm: String, x: Float, top: Float) {
         val color = dev.bpsync.app.ui.components.ArmColors.of(arm)
-        val label = dev.bpsync.app.ui.components.ArmColors.label(arm)
+        val label = if (arm == "left") "Left" else "Right"
         val p = paint(color, 6.8f, bold = true)
         val w = p.measureText(label) + 9f
         fill.color = (color and 0x00FFFFFF) or 0x22000000

@@ -41,7 +41,7 @@ from busy shared IPs, so cache `~/.m2` in CI.
   puts them back.
   Hand entry uses number wheels pre-set to your last reading.
 - **Insights:** averages, morning vs evening, band distribution, time of day, variability.
-- **Reports:** A4 PDF for a doctor: summary then readings, readings then summary, readings only
+- **Reports:** A4 PDF for a doctor, one line per reading (SYS/DIA together, Arm column when known, optional Flags column): summary then readings, readings then summary, readings only
   or summary only. A coloured "Left arm"/"Right arm" pill sits under each reading (the
   reading's arm tag, else the person's usual arm), in History and in the PDF. CSV export adds `arm` and the raw 16-byte record in hex.
 - **Monitor symbols:** the AFib and cuff-wrap symbols aren't decoded yet (PROTOCOL.md §9). On a

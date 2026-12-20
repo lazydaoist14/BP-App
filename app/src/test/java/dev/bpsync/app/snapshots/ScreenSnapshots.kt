@@ -308,7 +308,14 @@ class ScreenSnapshots {
     @Test fun pdf_readings_only() = pdfPage(
         0, ReportOptions(from = LocalDate.now().minusDays(29), to = LocalDate.now(), layout = dev.bpsync.app.export.ReportLayout.READINGS_ONLY),
         profiles[0].copy(usualArm = "left"),
-        readings.mapIndexed { i, r -> if (i % 9 == 0) r.copy(tags = "right arm") else r },
+        readings.mapIndexed { i, r -> if (i % 9 == 0) r.copy(tags = "right arm") else if (i % 7 == 3) r.copy(tags = "monitor showed cuff OK", note = "after walk") else r },
+    )
+
+    /** The same with the Flags toggle off: no Flags column, monitor symbols left out of notes. */
+    @Test fun pdf_readings_no_flags() = pdfPage(
+        0, ReportOptions(from = LocalDate.now().minusDays(29), to = LocalDate.now(), layout = dev.bpsync.app.export.ReportLayout.READINGS_ONLY, includeFlags = false),
+        profiles[0].copy(usualArm = "left"),
+        readings.mapIndexed { i, r -> if (i % 9 == 0) r.copy(tags = "right arm") else if (i % 7 == 3) r.copy(tags = "monitor showed cuff OK", note = "after walk") else r },
     )
 
     private fun pdfPage(
