@@ -37,7 +37,7 @@ data class ReportOptions(
     val layout: ReportLayout = ReportLayout.SUMMARY_THEN_READINGS,
     val includeWeekly: Boolean = true,
     val includeExcluded: Boolean = false,
-    /** IHB, movement, manual and the monitor-symbol tags in the readings table. */
+    /** IHB and movement counts on the summary; the Flags column (IHB, MOV, monitor symbols, manual) in the table. */
     val includeFlags: Boolean = true,
     val morningStart: Int = 4, val morningEnd: Int = 12,
     val eveningStart: Int = 17, val eveningEnd: Int = 24,
@@ -109,6 +109,10 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             add("Notes" to 0f)
         }
     }
+
+    /** Labels of the summary tiles, set when the overview page is drawn. */
+    internal var summaryTiles: List<String> = emptyList()
+        private set
 
     /** The readings-table headers, in order. */
     internal val columnNames: List<String> get() = columns.map { it.first }
@@ -317,15 +321,22 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
             Triple("Systolic trend", s.sysSlopePerWeek?.let { "%+.1f".format(it) } ?: "–", trend),
             Triple("Pulse pressure", s.pulsePressure?.let { "$it" } ?: "–", "mmHg, SYS − DIA"),
             Triple("Mean arterial", s.meanArterial?.let { "$it" } ?: "–", "mmHg, (SYS + 2·DIA) / 3"),
+        ) + if (o.includeFlags) listOf(
             Triple("Irregular heartbeat", "${s.irregular}", "flagged by the monitor"),
             Triple("Body movement", "${s.movement}", "flagged by the monitor"),
-        )
+        ) else emptyList()
+        summaryTiles = items.map { it.first }
+        // A short last row (flags off) stretches its tiles across the full width.
         items.forEachIndexed { i, (l, v, sub) ->
-            val x = M + (i % cols) * (w + gap)
-            val y = top + (i / cols) * (h + gap)
-            tile(c, x, y, w, h, l, v, sub, if (i == 0) accent else ink)
+            val row = i / cols
+            val inRow = min(cols, items.size - row * cols)
+            val tw = (W - 2 * M - gap * (inRow - 1)) / inRow
+            val x = M + (i % cols) * (tw + gap)
+            val y = top + row * (h + gap)
+            tile(c, x, y, tw, h, l, v, sub, if (i == 0) accent else ink)
         }
-        return top + 3 * h + 2 * gap
+        val rows = (items.size + cols - 1) / cols
+        return top + rows * h + (rows - 1) * gap
     }
 
     private fun trendChart(c: Canvas, top: Float, height: Float): Float {

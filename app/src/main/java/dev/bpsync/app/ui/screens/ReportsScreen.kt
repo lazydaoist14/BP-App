@@ -276,9 +276,11 @@ fun ReportsContent(
             if (ui.form.layout.summary) {
                 SwitchRow(Icons.Rounded.TableChart, "Weekly averages", "Morning and evening per week", ui.form.includeWeekly) { v -> onEdit { it.copy(includeWeekly = v) } }
             }
-            if (ui.form.layout.readings) {
-                SwitchRow(Icons.Rounded.Flag, "Flags column", "IHB, movement, monitor symbols, manual", ui.form.includeFlags) { v -> onEdit { it.copy(includeFlags = v) } }
-            }
+            SwitchRow(
+                Icons.Rounded.Flag, "Flags",
+                if (ui.form.layout.readings) "IHB and movement counts, flags column, monitor symbols" else "Irregular-heartbeat and movement counts",
+                ui.form.includeFlags,
+            ) { v -> onEdit { it.copy(includeFlags = v) } }
             SwitchRow(Icons.Rounded.VisibilityOff, "Include left-out readings", "Readings you excluded from averages", ui.form.includeExcluded) { v -> onEdit { it.copy(includeExcluded = v) } }
         }
 
@@ -289,7 +291,7 @@ fun ReportsContent(
                 "Averages, morning vs evening, highest and lowest",
                 "Variability, pulse pressure and the weekly trend",
                 if (ui.settings.guideline == dev.bpsync.app.stats.Guideline.NONE) "Daily chart with highs and lows" else "Daily chart with ${ui.settings.guideline.label} reference lines",
-                "Time-of-day pattern and irregular-heartbeat count",
+                if (ui.form.includeFlags) "Time-of-day pattern, irregular-heartbeat and movement counts" else "Time-of-day pattern",
             )
             val table = "Every reading, one line each: date, time, SYS/DIA, pulse, arm (when known), " +
                 (if (ui.form.includeFlags) "flags and notes" else "notes")

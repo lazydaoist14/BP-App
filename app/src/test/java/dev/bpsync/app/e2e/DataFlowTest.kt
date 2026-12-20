@@ -131,6 +131,16 @@ class DataFlowTest {
         val noFlags = dev.bpsync.app.export.PdfReport(dad.copy(usualArm = null), rows,
             dev.bpsync.app.export.ReportOptions(from = today.minusDays(29), to = today, layout = dev.bpsync.app.export.ReportLayout.READINGS_ONLY, includeFlags = false))
         assertEquals("no arm known and flags off", listOf("Date", "Time", "SYS/DIA", "Pulse", "Notes"), noFlags.columnNames)
+        // Flags off also hides the irregular-heartbeat and movement counts on the summary page.
+        fun tiles(flags: Boolean) = dev.bpsync.app.export.PdfReport(dad, rows,
+            dev.bpsync.app.export.ReportOptions(from = today.minusDays(29), to = today, layout = dev.bpsync.app.export.ReportLayout.SUMMARY_ONLY, includeFlags = flags),
+        ).let { rep ->
+            val bmp = android.graphics.Bitmap.createBitmap(rep.pageWidth, rep.pageHeight, android.graphics.Bitmap.Config.ARGB_8888)
+            rep.drawPage(android.graphics.Canvas(bmp), 0)
+            rep.summaryTiles
+        }
+        assertTrue(tiles(true).containsAll(listOf("Irregular heartbeat", "Body movement")))
+        assertEquals(tiles(true) - setOf("Irregular heartbeat", "Body movement"), tiles(false))
         // Robolectric's PdfDocument is a stub, so draw every page of every layout onto a plain canvas.
         dev.bpsync.app.export.ReportLayout.entries.forEach { l ->
             val rep = report(l)
