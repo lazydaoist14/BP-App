@@ -30,6 +30,8 @@ data class BackupReading(
     val systolic: Int, val diastolic: Int, val pulse: Int, val irregularHeartbeat: Boolean, val bodyMovement: Boolean,
     val raw: String? = null, val source: String, val note: String? = null, val tags: String? = null,
     val excluded: Boolean = false, val syncedAt: Long,
+    /** Deleted in the app; kept so a restore doesn't bring it back. */
+    val deleted: Boolean = false,
 )
 
 @Serializable
@@ -81,7 +83,7 @@ object BackupCodec {
             BackupReading(
                 it.deviceId, it.userSlot, it.profileId, it.measuredAt.toString(), it.zoneId, it.systolic, it.diastolic,
                 it.pulse, it.irregularHeartbeat, it.bodyMovement, it.raw?.let(b64::encodeToString), it.source,
-                it.note, it.tags, it.excluded, it.syncedAt.toEpochMilli(),
+                it.note, it.tags, it.excluded, it.syncedAt.toEpochMilli(), it.deleted,
             )
         },
         settings = settings,
@@ -96,7 +98,7 @@ object BackupCodec {
             measuredAt = LocalDateTime.parse(it.measuredAt), zoneId = it.zoneId, systolic = it.systolic,
             diastolic = it.diastolic, pulse = it.pulse, irregularHeartbeat = it.irregularHeartbeat,
             bodyMovement = it.bodyMovement, raw = it.raw?.let(b64d::decode), source = it.source, note = it.note,
-            tags = it.tags, excluded = it.excluded, syncedAt = Instant.ofEpochMilli(it.syncedAt),
+            tags = it.tags, excluded = it.excluded, syncedAt = Instant.ofEpochMilli(it.syncedAt), deleted = it.deleted,
         )
     }
 

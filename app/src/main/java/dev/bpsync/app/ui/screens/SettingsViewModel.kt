@@ -31,11 +31,13 @@ data class SettingsUi(
     val settings: Settings = Settings(),
     val profiles: List<ProfileEntity> = emptyList(),
     val total: Int = 0,
+    /** Readings the user deleted; syncs skip them, and they can be restored from here. */
+    val deleted: List<dev.bpsync.app.data.ReadingEntity> = emptyList(),
 )
 
 /** A backup that was opened and is waiting for the user to choose merge or replace. */
 data class PendingRestore(val backup: Backup) {
-    val readings get() = backup.readings.size
+    val readings get() = backup.readings.count { !it.deleted }
     val profiles get() = backup.profiles.size
     val hasPairing get() = backup.pairing != null
 }
@@ -67,6 +69,8 @@ interface SettingsActions {
     fun linkMonitor(onDialog: (android.content.IntentSender) -> Unit) {}
     fun onLinkResult(allowed: Boolean) {}
     fun disableAutoSync() {}
+
+    fun restoreReading(r: dev.bpsync.app.data.ReadingEntity) {}
 }
 
 @HiltViewModel
@@ -80,7 +84,7 @@ class SettingsViewModel @Inject constructor(
     private val toaster: Toaster,
     private val link: CompanionLink,
 ) : ViewModel(), SettingsActions {
-    val ui: StateFlow<SettingsUi> = combine(settingsRepo.settings, repo.profilesFlow, repo.countFlow) { s, p, n -> SettingsUi(s, p, n) }
+    val ui: StateFlow<SettingsUi> = combine(settingsRepo.settings, repo.profilesFlow, repo.countFlow, repo.deletedFlow) { s, p, n, d -> SettingsUi(s, p, n, d) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUi())
 
     private fun say(m: String) = toaster.show(m)
@@ -151,7 +155,7 @@ class SettingsViewModel @Inject constructor(
         val pairing = if (!password.isNullOrEmpty() && includeKey && s.deviceAddress != null) {
             vault.pairingKey()?.let { k -> BackupPairing(s.deviceAddress, s.deviceName, k.joinToString("") { "%02x".format(it) }) }
         } else null
-        val b = BackupCodec.toBackup(repo.allProfiles(), repo.allReadings(), s, pairing)
+        val b = BackupCodec.toBackup(repo.allProfiles(), repo.everyReading(), s, pairing)
         BackupCodec.encode(b, password)
     }
 
@@ -191,7 +195,7 @@ class SettingsViewModel @Inject constructor(
             val fallback = profiles.firstOrNull { it.id == ui.value.settings.activeProfileId }?.id ?: profiles.first().id
             val res = CsvCodec.import(bytes.decodeToString(), profiles, fallback)
             // Skip rows that already exist for the same person at the same minute (e.g. synced over BLE).
-            val existing = repo.allReadings().map { it.profileId to it.measuredAt }.toHashSet()
+            val existing = repo.everyReading().map { it.profileId to it.measuredAt }.toHashSet()
             val fresh = res.rows.filter { (it.profileId to it.measuredAt) !in existing }
             val added = repo.insertImported(fresh)
             ok("Imported $added readings" + if (res.skipped > 0) " · ${res.skipped} rows skipped" else "")
@@ -199,6 +203,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     override fun debugLog(): ByteArray = log.export().ifEmpty { "No syncs logged yet." }.toByteArray()
+
+    override fun restoreReading(r: dev.bpsync.app.data.ReadingEntity) {
+        viewModelScope.launch { repo.restore(r); ok("Restored ${r.systolic}/${r.diastolic}") }
+    }
 
     override fun deleteAll() = viewModelScope.launch { repo.deleteAllReadings(); say("All readings deleted from this phone") }
 }

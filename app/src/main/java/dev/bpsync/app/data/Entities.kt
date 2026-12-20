@@ -40,13 +40,18 @@ data class ReadingEntity(
     /** Hidden from averages and charts, kept in the history. */
     val excluded: Boolean = false,
     val syncedAt: Instant,
+    /**
+     * Deleted by the user. The row stays, hidden everywhere, so the next sync sees the reading
+     * is already known and doesn't add it back while the monitor still holds it.
+     */
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 ) {
     val tagList: List<String> get() = tags?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
 
     override fun equals(other: Any?): Boolean = other is ReadingEntity && id == other.id &&
         measuredAt == other.measuredAt && systolic == other.systolic && diastolic == other.diastolic &&
         pulse == other.pulse && note == other.note && tags == other.tags && excluded == other.excluded &&
-        profileId == other.profileId
+        deleted == other.deleted && profileId == other.profileId
 
     override fun hashCode(): Int = (id * 31 + measuredAt.hashCode()).toInt()
 

@@ -22,6 +22,9 @@ class ReadingRepository @Inject constructor(private val db: BpDatabase) {
     fun readingsFor(profileId: Long): Flow<List<ReadingEntity>> = readings.observeForProfile(profileId)
     suspend fun listFor(profileId: Long) = readings.forProfile(profileId)
     suspend fun allReadings() = readings.all()
+    /** For backups: deleted readings too, so they stay deleted after a restore. */
+    suspend fun everyReading() = readings.everything()
+    val deletedFlow: Flow<List<ReadingEntity>> = readings.observeDeleted()
     suspend fun allProfiles() = profiles.all()
 
     /** Creates "User 1" and "User 2" mapped to the monitor's two slots on first launch. */
@@ -89,7 +92,9 @@ class ReadingRepository @Inject constructor(private val db: BpDatabase) {
     }
 
     suspend fun update(r: ReadingEntity) = readings.update(r)
-    suspend fun delete(r: ReadingEntity) = readings.delete(r)
+    /** Hides the reading for good: it stays in the table so syncs skip it (see [ReadingEntity.deleted]). */
+    suspend fun delete(r: ReadingEntity) = readings.setDeleted(r.id, true)
+    suspend fun restore(r: ReadingEntity) = readings.setDeleted(r.id, false)
 
     suspend fun insertImported(rows: List<ReadingEntity>): Int = readings.insertAll(rows).count { it != -1L }
 

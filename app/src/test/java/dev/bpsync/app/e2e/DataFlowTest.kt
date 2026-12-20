@@ -151,6 +151,37 @@ class DataFlowTest {
         assertEquals(all.size, repo.allReadings().size)
     }
 
+    /** Asked by the owner: a deleted reading must not come back while the monitor still has it. */
+    @Test fun deletedReadingStaysDeletedAfterResyncAndBackupAndCanBeRestored() = runBlocking {
+        val m = syncManager()
+        syncAndWait(m)
+        val all = repo.allReadings()
+        val gone = all.first { it.source == "ble" }
+        repo.delete(gone)
+        assertEquals(all.size - 1, repo.allReadings().size)
+        assertTrue(repo.listFor(gone.profileId).none { it.id == gone.id })
+
+        m.dismiss()
+        val again = syncAndWait(m)
+        assertEquals("the monitor still has it, but the sync must skip it", 0, (again as SyncState.Done).added)
+        assertEquals(all.size - 1, repo.allReadings().size)
+        assertEquals(listOf(gone.id), repo.deletedFlow.first().map { it.id })
+        assertTrue("raw bytes are kept for deleted rows too", repo.deletedFlow.first().single().raw!!.contentEquals(gone.raw))
+
+        // A backup carries the deleted state, so a restore doesn't bring it back either.
+        val restored = BackupCodec.decode(BackupCodec.encode(BackupCodec.toBackup(repo.allProfiles(), repo.everyReading(), null, null), null), null)
+        val db2 = Room.inMemoryDatabaseBuilder(context, BpDatabase::class.java).allowMainThreadQueries().build()
+        val repo2 = ReadingRepository(db2)
+        repo2.replaceAll(BackupCodec.profilesOf(restored), BackupCodec.readingsOf(restored))
+        assertEquals(all.size - 1, repo2.allReadings().size)
+        assertEquals(1, repo2.deletedFlow.first().size)
+        db2.close()
+
+        repo.restore(gone)
+        assertEquals(all.size, repo.allReadings().size)
+        assertTrue(repo.deletedFlow.first().isEmpty())
+    }
+
     /** Reported on a phone: ticking "left arm" and going back didn't keep the tag. */
     @Test fun armTagIsKeptWhenTheSheetIsClosed() = runBlocking {
         syncAndWait(syncManager())

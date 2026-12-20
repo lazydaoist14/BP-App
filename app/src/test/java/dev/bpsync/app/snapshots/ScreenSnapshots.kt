@@ -233,6 +233,10 @@ class ScreenSnapshots {
         }
     }
 
+    @Test fun deleted_readings() = paparazzi.snapshot {
+        Themed { dev.bpsync.app.ui.screens.DeletedReadingsDialog(SettingsUi(settings, profiles, readings.size, readings.take(3)), {}, {}) }
+    }
+
     @Test fun settings_1() = settingsSlice(0)
     @Test fun settings_2() = settingsSlice(1)
     @Test fun settings_3() = settingsSlice(2)
@@ -246,7 +250,7 @@ class ScreenSnapshots {
                     Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).requiredHeight(3000.dp)
                         .offset(y = (-680 * i).dp),
                 ) {
-                    SettingsContent(SettingsUi(settings.copy(remindMorning = true, autoSync = true, monitorSeenAt = System.currentTimeMillis() - 12 * 60_000), profiles, readings.size), NoSettings, {}, {})
+                    SettingsContent(SettingsUi(settings.copy(remindMorning = true, autoSync = true, monitorSeenAt = System.currentTimeMillis() - 12 * 60_000), profiles, readings.size, readings.takeLast(2)), NoSettings, {}, {})
                 }
             }
         }

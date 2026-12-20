@@ -36,7 +36,9 @@ from busy shared IPs, so cache `~/.m2` in CI.
   de-duplicates. Demo mode simulates a monitor.
 - **Home:** latest reading, today's morning/evening status, 7- and 30-day averages, 14-day chart.
 - **History:** list or month calendar (marks per morning/evening, coloured by reference band),
-  filters, notes and tags, swipe to delete (hand-entered) or leave out of averages, with undo.
+  filters, notes and tags, swipe to delete or leave out of averages, with undo. Deleted readings
+  stay deleted: the app keeps them hidden so syncs skip them, and Settings → Deleted readings
+  puts them back.
   Hand entry uses number wheels pre-set to your last reading.
 - **Insights:** averages, morning vs evening, band distribution, time of day, variability.
 - **Reports:** A4 PDF for a doctor: summary then readings, readings then summary, readings only

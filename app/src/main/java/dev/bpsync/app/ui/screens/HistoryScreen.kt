@@ -160,11 +160,11 @@ class HistoryViewModel @Inject constructor(
     fun delete(r: ReadingEntity) = viewModelScope.launch {
         repo.delete(r)
         toaster.show("Reading ${r.systolic}/${r.diastolic} deleted", action = "Undo") {
-            viewModelScope.launch { repo.insertImported(listOf(r)) }
+            viewModelScope.launch { repo.restore(r) }
         }
     }
 
-    /** Readings from the monitor come back on the next sync, so they're left out of averages instead of deleted. */
+    /** Keeps the reading in the log but out of averages, charts and the report. */
     fun toggleExcluded(r: ReadingEntity) = viewModelScope.launch {
         repo.update(r.copy(excluded = !r.excluded))
         toaster.show(if (r.excluded) "Back in averages" else "Left out of averages", action = "Undo") {

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -132,6 +134,7 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
     var editProfile by remember { mutableStateOf<ProfileEntity?>(null) }
     var addProfile by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showDeleted by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
     var linkDialog by remember { mutableStateOf(false) }
     val linkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
@@ -280,6 +283,11 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
                 SettingRow(Icons.Rounded.BugReport, "Share debug log", "Packet log of the last 10 syncs (keys masked)", onClick = {
                     Files.shareFile(context, "bp-sync-log.txt", vm.debugLog(), "text/plain", "Share debug log")
                 })
+                if (ui.deleted.isNotEmpty()) SettingRow(
+                    Icons.Rounded.RestoreFromTrash, "Deleted readings",
+                    "${ui.deleted.size} hidden. Syncs won't add them back. Tap to restore.",
+                    onClick = { showDeleted = true },
+                )
                 SettingRow(Icons.Rounded.DeleteForever, "Delete all readings", "From this phone only", onClick = { confirmDelete = true })
             }
 
@@ -406,10 +414,15 @@ fun SettingsContent(ui: SettingsUi, vm: SettingsActions, onBack: () -> Unit, onP
         )
     }
 
+    // Closes by itself once the last one is restored.
+    if (showDeleted && ui.deleted.isNotEmpty()) {
+        DeletedReadingsDialog(ui, onRestore = vm::restoreReading, onClose = { showDeleted = false })
+    }
+
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete all readings?") },
-        text = { Text("This removes every reading from this phone. Back up first if you might want them. The monitor keeps its last 100 per user.") },
+        text = { Text("This wipes every reading from this phone, deleted ones included. Back up first if you might want them. Readings still on the monitor (its last 100 per user) come back on the next sync.") },
         confirmButton = { TextButton(onClick = { vm.deleteAll(); confirmDelete = false }) { Text("Delete", color = c.danger) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
@@ -610,4 +623,40 @@ private fun ReminderRow(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         Spacer(Modifier.width(10.dp))
         Switch(checked = on, onCheckedChange = onToggle)
     }
+}
+
+/** Readings the user deleted. They stay hidden and syncs skip them; each can be put back. */
+@Composable
+fun DeletedReadingsDialog(ui: SettingsUi, onRestore: (dev.bpsync.app.data.ReadingEntity) -> Unit, onClose: () -> Unit) {
+    val c = Bp.colors
+    val names = ui.profiles.associate { it.id to it.name }
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Deleted readings") },
+        text = {
+            Column {
+                Text(
+                    "These stay deleted. Syncing won't add them back, even while the monitor still has them.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    ui.deleted.forEach { r ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${r.systolic}/${r.diastolic} · ${r.pulse} bpm", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    listOfNotNull(r.measuredAt.format(fmt), names[r.profileId]).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                                )
+                            }
+                            TextButton(onClick = { onRestore(r) }) { Text("Restore") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
+    )
 }
