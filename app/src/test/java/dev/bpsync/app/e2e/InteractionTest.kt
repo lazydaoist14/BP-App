@@ -123,8 +123,14 @@ class InteractionTest {
         rule.onAllNodesWithText("Dose")[0].performTextReplacement("40 mg")
         rule.onNodeWithText("Add medicine").performClick()
         rule.onAllNodesWithText("Medicine")[1].performTextInput("Chlorthalidone")
+        // 1-0-0 → 1-0-1 for the first medicine: one tap on its Night slot.
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Night 0"))[0].performClick()
         rule.onNodeWithText("Save change").performScrollTo().performClick()
-        assertEquals(listOf(dev.bpsync.app.data.Medicine("Telmisartan", "40 mg"), dev.bpsync.app.data.Medicine("Chlorthalidone")), saved!!.first)
+        assertEquals(
+            listOf(dev.bpsync.app.data.Medicine("Telmisartan", "40 mg", "1-0-1"), dev.bpsync.app.data.Medicine("Chlorthalidone", "", "1-0-0")),
+            saved!!.first,
+        )
+        assertEquals("Telmisartan 40 mg 1-0-1", saved!!.first[0].label)
         assertEquals(today, saved!!.second)
     }
 

@@ -171,13 +171,16 @@ fun TagChip(text: String, selected: Boolean = false, color: Color = MaterialThem
 
 @Composable
 fun FlagChip(text: String, color: Color) {
+    // Solid background and normal text colour: band colours like Elevated's yellow-green were
+    // unreadable as text on the Home card's gradient. The colour stays in the dot.
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.13f)).padding(horizontal = 10.dp, vertical = 5.dp),
+        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Dot(color, 6.dp)
+        Dot(color, 8.dp)
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

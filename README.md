@@ -41,7 +41,7 @@ from busy shared IPs, so cache `~/.m2` in CI.
   puts them back.
   Hand entry uses number wheels pre-set to your last reading.
 - **Medication:** the card under the person's name in History holds what they take (name, dose,
-  when). To record a change, edit the list and pick the day it changed; the old list stays in the
+  and a 1-0-1 morning-afternoon-night pattern). To record a change, edit the list and pick the day it changed; the old list stays in the
   history. The Log and the PDF show a "Medication from …" line where it changed ("was …" only when
   the dates shown include the old medication), the PDF lists it under the patient's name, and the
   CSV has a `medication` column.

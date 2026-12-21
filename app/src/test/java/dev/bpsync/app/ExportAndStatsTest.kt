@@ -85,6 +85,16 @@ class ExportAndStatsTest {
         assertTrue(lines[2], lines[2].endsWith(",\"Telmisartan 40 mg, Chlorthalidone 12.5 mg (night)\""))
     }
 
+    @Test fun `dosing reads and writes 1-0-1`() {
+        val d = dev.bpsync.app.data.Dosing
+        assertEquals(listOf("1", "0", "1"), d.parse("1-0-1"))
+        assertEquals(listOf("½", "0", "1"), d.parse(" ½ - 0 - 1 "))
+        assertEquals("old free text is read as best it can be", listOf("1", "0", "1"), d.parse("morning and night"))
+        assertEquals("½", d.next("1")); assertEquals("0", d.next("2"))
+        assertEquals("Amlodipine 5 mg 1-0-1", dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "1-0-1").label)
+        assertEquals("Amlodipine 5 mg (after food)", dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "after food").label)
+    }
+
     @Test fun `arm comes from the reading's tag, else the person's usual arm`() {
         assertEquals("left", r(t0, 120, 80).arm("left"))
         assertEquals("right", r(t0, 120, 80).copy(tags = "right arm").arm("left"))

@@ -1,6 +1,10 @@
 package dev.bpsync.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -134,15 +138,15 @@ fun MedicationEditor(
     val c = Bp.colors
     val cur = history.on(today)
     val rows = remember(cur?.id) {
-        mutableStateListOf<Medicine>().apply { addAll(cur?.list?.ifEmpty { null } ?: listOf(Medicine(""))) }
+        mutableStateListOf<Medicine>().apply { addAll(cur?.list?.ifEmpty { null } ?: listOf(Medicine("", timing = "1-0-0"))) }
     }
     var date by remember(cur?.id) { mutableStateOf(today) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
 
-    val meds = rows.filter { it.name.isNotBlank() }.map { Medicine(it.name.trim(), it.dose.trim(), it.timing.trim()) }
+    val meds = rows.filter { it.name.isNotBlank() }.map { Medicine(it.name.trim(), it.dose.trim(), dev.bpsync.app.data.Dosing.format(dev.bpsync.app.data.Dosing.parse(it.timing))) }
     // Same list as now: nothing to log, whatever the date.
-    val unchanged = cur != null && meds == cur.list
+    val unchanged = cur != null && meds == cur.list.map { it.copy(timing = dev.bpsync.app.data.Dosing.format(dev.bpsync.app.data.Dosing.parse(it.timing))) }
     val replacing = history.changes.any { it.startedOn == date }
 
     Column(
@@ -160,17 +164,17 @@ fun MedicationEditor(
             BpCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 10.dp), radius = 16.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(m.name, { rows[i] = m.copy(name = it) }, label = { Text("Medicine") }, singleLine = true, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { rows.removeAt(i); if (rows.isEmpty() && cur == null) rows.add(Medicine("")) }) {
+                    IconButton(onClick = { rows.removeAt(i); if (rows.isEmpty() && cur == null) rows.add(Medicine("", timing = "1-0-0")) }) {
                         Icon(Icons.Rounded.Close, "Remove medicine", tint = c.muted)
                     }
                 }
-                Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(end = 8.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(m.dose, { rows[i] = m.copy(dose = it) }, label = { Text("Dose") }, placeholder = { Text("5 mg") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(m.timing, { rows[i] = m.copy(timing = it) }, label = { Text("When") }, placeholder = { Text("morning") }, singleLine = true, modifier = Modifier.weight(1f))
+                    DosingSlots(m.timing) { rows[i] = m.copy(timing = it) }
                 }
             }
         }
-        TextButton(onClick = { rows.add(Medicine("")) }) {
+        TextButton(onClick = { rows.add(Medicine("", timing = "1-0-0")) }) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add medicine")
         }
 
@@ -226,5 +230,35 @@ fun MedicationEditor(
                 }) { Text("OK") }
             },
         ) { DatePicker(st) }
+    }
+}
+
+/**
+ * Morning, afternoon and night amounts as three tap targets; each tap steps 0 → 1 → ½ → 2.
+ * Shown together as "1-0-1", the way prescriptions write it.
+ */
+@Composable
+fun DosingSlots(timing: String, onChange: (String) -> Unit) {
+    val c = Bp.colors
+    val slots = dev.bpsync.app.data.Dosing.parse(timing)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        slots.forEachIndexed { k, v ->
+            val on = v != "0"
+            val shape = RoundedCornerShape(12.dp)
+            Column(
+                Modifier.width(54.dp)
+                    .border(1.dp, if (on) MaterialTheme.colorScheme.primary else c.borderStrong, shape)
+                    .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else androidx.compose.ui.graphics.Color.Transparent, shape)
+                    .clickable(onClickLabel = "Change ${dev.bpsync.app.data.Dosing.SLOTS[k].lowercase()} dose") {
+                        onChange(dev.bpsync.app.data.Dosing.format(slots.toMutableList().also { it[k] = dev.bpsync.app.data.Dosing.next(v) }))
+                    }
+                    .padding(vertical = 6.dp)
+                    .semantics { contentDescription = "${dev.bpsync.app.data.Dosing.SLOTS[k]} $v" },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(v, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = if (on) MaterialTheme.colorScheme.primary else c.muted)
+                Text(listOf("Morn", "Noon", "Night")[k], style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+            }
+        }
     }
 }

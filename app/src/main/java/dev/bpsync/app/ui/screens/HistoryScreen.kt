@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -72,6 +73,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -262,8 +264,22 @@ fun HistoryContent(
     }
 
     Box(Modifier.fillMaxSize()) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // The + button steps aside while scrolling down through readings, so it never sits on one;
+        // it comes back on scrolling up, and at the top or end of the list (where there's room for it).
+        var scrollingDown by remember { mutableStateOf(false) }
+        LaunchedEffect(listState) {
+            var prev = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }.collect { cur ->
+                if (cur.first > prev.first || (cur.first == prev.first && cur.second > prev.second + 6)) scrollingDown = true
+                else if (cur.first < prev.first || (cur.first == prev.first && cur.second < prev.second - 6)) scrollingDown = false
+                prev = cur
+            }
+        }
+        val showAdd = !scrollingDown || !listState.canScrollForward || !listState.canScrollBackward
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 96.dp),
         ) {
             item(key = "head") {
@@ -337,10 +353,14 @@ fun HistoryContent(
 
         // Add button
         val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        androidx.compose.animation.AnimatedVisibility(
+            showAdd,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
+            enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(Motion.FAST, easing = Motion.SmoothOut)) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(Motion.QUICK, easing = Motion.SmoothOut)) + androidx.compose.animation.fadeOut(),
+        ) {
         Box(
             Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
                 .pressScale(interaction, Motion.PressSmall)
                 .size(58.dp)
                 .clip(RoundedCornerShape(20.dp))
@@ -348,6 +368,7 @@ fun HistoryContent(
                 .clickable(interaction, null) { adding = true },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.Add, "Add reading", tint = MaterialTheme.colorScheme.onPrimary) }
+        }
     }
 
     open?.let { r ->
@@ -488,11 +509,12 @@ private fun ReadingRow(r: ReadingEntity, arm: String?, s: Settings, modifier: Mo
     val band = s.guideline.bands.getOrNull(s.guideline.classify(r.systolic, r.diastolic))
     BpCard(modifier.fillMaxWidth(), onClick = onClick, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp), radius = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(56.dp)) {
-                Text(r.measuredAt.format(Fmt.time), style = MaterialTheme.typography.titleSmall)
+            // Grows with the phone's font size instead of breaking "morning" over two lines.
+            Column(Modifier.widthIn(min = 56.dp).padding(end = 6.dp)) {
+                Text(r.measuredAt.format(Fmt.time), style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
                 Text(
                     when (r.measuredAt.hour) { in s.morningStart until s.morningEnd -> "morning"; in s.eveningStart until s.eveningEnd -> "evening"; else -> "day" },
-                    style = MaterialTheme.typography.labelSmall, color = c.muted,
+                    style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, softWrap = false,
                 )
             }
             if (band != null) { Dot(Color(band.color), 10.dp); Spacer(Modifier.width(10.dp)) }

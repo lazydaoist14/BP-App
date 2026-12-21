@@ -143,9 +143,9 @@ class ScreenSnapshots {
 
     /** Mom's example: one medicine, changed to two six days ago. */
     private val medication = listOf(
-        dev.bpsync.app.data.MedicationChange(1, 1, now.toLocalDate().minusDays(60), dev.bpsync.app.data.MedicationChange.encode(listOf(dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "morning")))),
+        dev.bpsync.app.data.MedicationChange(1, 1, now.toLocalDate().minusDays(60), dev.bpsync.app.data.MedicationChange.encode(listOf(dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "1-0-0")))),
         dev.bpsync.app.data.MedicationChange(2, 1, now.toLocalDate().minusDays(6), dev.bpsync.app.data.MedicationChange.encode(listOf(
-            dev.bpsync.app.data.Medicine("Telmisartan", "40 mg", "morning"), dev.bpsync.app.data.Medicine("Chlorthalidone", "12.5 mg", "night"),
+            dev.bpsync.app.data.Medicine("Telmisartan", "40 mg", "1-0-1"), dev.bpsync.app.data.Medicine("Chlorthalidone", "12.5 mg", "0-0-½"),
         ))),
     )
 
@@ -252,6 +252,20 @@ class ScreenSnapshots {
                         PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> },
                     )
                 }
+            }
+        }
+    }
+
+    /** At a large font size (as on the owner's phone), "morning" stays on one line. */
+    @Test fun history_large_text() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false, fontScale = 1.3f))
+        paparazzi.snapshot {
+            Themed {
+                HistoryContent(
+                    HistoryUi(readings.take(6).groupBy { it.measuredAt.toLocalDate() }.toList(), HistoryFilter.ALL, settings, 1, 6,
+                        usualArm = "left", profileName = "Dad", medication = medication),
+                    PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> },
+                )
             }
         }
     }
