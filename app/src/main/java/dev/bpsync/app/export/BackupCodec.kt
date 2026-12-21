@@ -35,6 +35,9 @@ data class BackupReading(
 )
 
 @Serializable
+data class BackupMedication(val profileId: Long, val startedOn: String, val medicines: String, val note: String? = null)
+
+@Serializable
 data class BackupPairing(val deviceAddress: String, val deviceName: String?, val keyHex: String)
 
 @Serializable
@@ -48,6 +51,7 @@ data class Backup(
     val settings: Settings? = null,
     /** Only present in password-protected backups. */
     val pairing: BackupPairing? = null,
+    val medications: List<BackupMedication> = emptyList(),
 ) {
     companion object { const val FORMAT = "bpsync-backup" }
 }
@@ -76,7 +80,9 @@ object BackupCodec {
 
     fun toBackup(
         profiles: List<ProfileEntity>, readings: List<ReadingEntity>, settings: Settings?, pairing: BackupPairing?,
+        medications: List<dev.bpsync.app.data.MedicationChange> = emptyList(),
     ) = Backup(
+        medications = medications.map { BackupMedication(it.profileId, it.startedOn.toString(), it.medicines, it.note) },
         createdAt = LocalDateTime.now().toString(),
         profiles = profiles.map { BackupProfile(it.id, it.name, it.color, it.userSlot, it.birthYear, it.targetSys, it.targetDia, it.usualArm) },
         readings = readings.map {
@@ -91,6 +97,10 @@ object BackupCodec {
     )
 
     fun profilesOf(b: Backup) = b.profiles.map { ProfileEntity(it.id, it.name, it.color, it.userSlot, it.birthYear, it.targetSys, it.targetDia, it.usualArm) }
+
+    fun medicationsOf(b: Backup) = b.medications.map {
+        dev.bpsync.app.data.MedicationChange(profileId = it.profileId, startedOn = java.time.LocalDate.parse(it.startedOn), medicines = it.medicines, note = it.note)
+    }
 
     fun readingsOf(b: Backup) = b.readings.map {
         ReadingEntity(

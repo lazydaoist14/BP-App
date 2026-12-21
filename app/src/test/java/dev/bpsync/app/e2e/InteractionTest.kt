@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -101,6 +104,28 @@ class InteractionTest {
         rule.onNodeWithText("Save").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(setOf("left arm"), tags)
         assertEquals(1, closed)
+    }
+
+    /** Changing medication: remove the old medicine, add two, save as a change dated today. */
+    @Test fun medicationEditorSavesAChange() {
+        val today = java.time.LocalDate.of(2026, 12, 21)
+        val old = dev.bpsync.app.data.MedicationChange(1, 1, today.minusDays(30), dev.bpsync.app.data.MedicationChange.encode(listOf(dev.bpsync.app.data.Medicine("Amlodipine", "5 mg"))))
+        var saved: Pair<List<dev.bpsync.app.data.Medicine>, java.time.LocalDate>? = null
+        rule.setContent {
+            BpTheme(ThemeMode.LIGHT) {
+                Box(Modifier.width(411.dp).height(891.dp)) {
+                    dev.bpsync.app.ui.screens.MedicationEditor("Mom", dev.bpsync.app.data.MedicationHistory(listOf(old)), { m, d -> saved = m to d }, {}, today = today)
+                }
+            }
+        }
+        rule.onNodeWithText("Save change").assertIsNotEnabled()
+        rule.onNodeWithText("Amlodipine").performTextReplacement("Telmisartan")
+        rule.onAllNodesWithText("Dose")[0].performTextReplacement("40 mg")
+        rule.onNodeWithText("Add medicine").performClick()
+        rule.onAllNodesWithText("Medicine")[1].performTextInput("Chlorthalidone")
+        rule.onNodeWithText("Save change").performScrollTo().performClick()
+        assertEquals(listOf(dev.bpsync.app.data.Medicine("Telmisartan", "40 mg"), dev.bpsync.app.data.Medicine("Chlorthalidone")), saved!!.first)
+        assertEquals(today, saved!!.second)
     }
 
     @Test fun swipeDeletesHandEnteredAndLeavesOutMonitorReadings() {

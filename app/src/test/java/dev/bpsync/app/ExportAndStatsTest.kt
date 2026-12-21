@@ -45,12 +45,44 @@ class ExportAndStatsTest {
         val csv = CsvCodec.export(rows, withArm)
         val lines = csv.trim().lines()
         assertEquals(CsvCodec.HEADER, lines[0])
-        assertTrue(lines[1], lines[1].endsWith(",left,677046e90b42c00000000000000000ff"))
-        assertTrue("tag overrides usual arm: ${lines[2]}", lines[2].endsWith(",right,677046e90b42c00000000000000000ff"))
-        assertTrue("no arm, no raw: ${lines[3]}", lines[3].endsWith(",,"))
+        assertTrue(lines[1], lines[1].endsWith(",left,677046e90b42c00000000000000000ff,"))
+        assertTrue("tag overrides usual arm: ${lines[2]}", lines[2].endsWith(",right,677046e90b42c00000000000000000ff,"))
+        assertTrue("no arm, no raw, no medication: ${lines[3]}", lines[3].endsWith(",,,"))
         val back = CsvCodec.import(csv, withArm, 1).rows
         assertArrayEquals(raw, back[0].raw)
         assertNull(back[2].raw)
+    }
+
+    private fun med(day: Int, vararg m: dev.bpsync.app.data.Medicine, id: Long = day.toLong()) =
+        dev.bpsync.app.data.MedicationChange(id = id, profileId = 1, startedOn = t0.toLocalDate().withDayOfMonth(day), medicines = dev.bpsync.app.data.MedicationChange.encode(m.toList()))
+    private val a = dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "morning")
+    private val b = dev.bpsync.app.data.Medicine("Telmisartan", "40 mg")
+    private val c = dev.bpsync.app.data.Medicine("Chlorthalidone", "12.5 mg", "night")
+
+    @Test fun `medication keeps its history and says what was taken on a day`() {
+        val h = dev.bpsync.app.data.MedicationHistory(listOf(med(10, b, c), med(1, a)))
+        assertEquals(listOf(a), h.on(t0.toLocalDate().withDayOfMonth(9))!!.list)
+        assertEquals("Telmisartan 40 mg, Chlorthalidone 12.5 mg (night)", h.on(t0.toLocalDate().withDayOfMonth(10))!!.summary)
+        assertNull("nothing logged before the 1st", h.on(t0.toLocalDate().minusDays(1)))
+        assertEquals("No medication", med(20).summary)
+    }
+
+    /** Owner's rule: "was …" only when the dates shown include days the previous medication was taken. */
+    @Test fun `previous medication shows only when the range covers its days`() {
+        val h = dev.bpsync.app.data.MedicationHistory(listOf(med(1, a), med(10, b, c)))
+        val d = { n: Int -> t0.toLocalDate().withDayOfMonth(n) }
+        assertEquals(listOf(a), h.changesIn(d(5), d(20)).single().second!!.list)
+        assertNull("range starts on the change day", h.changesIn(d(10), d(20)).single().second)
+        assertTrue("no change inside the range", h.changesIn(d(11), d(20)).isEmpty())
+    }
+
+    @Test fun `csv says what medication was taken for each reading`() {
+        val meds = listOf(med(1, a), med(10, b, c))
+        val csv = CsvCodec.export(listOf(r(t0.plusDays(2), 140, 90), r(t0.plusDays(12), 128, 82)), profiles, meds)
+        val lines = csv.trim().lines()
+        assertTrue(lines[0].endsWith(",raw,medication"))
+        assertTrue(lines[1], lines[1].endsWith(",Amlodipine 5 mg (morning)"))
+        assertTrue(lines[2], lines[2].endsWith(",\"Telmisartan 40 mg, Chlorthalidone 12.5 mg (night)\""))
     }
 
     @Test fun `arm comes from the reading's tag, else the person's usual arm`() {

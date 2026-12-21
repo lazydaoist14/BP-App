@@ -9,15 +9,17 @@ import java.time.format.DateTimeFormatter
 
 /**
  * CSV compatible with the web app: `user,datetime,dia,sys,bpm,mov,ihb`, followed by optional
- * columns the web app ignores: `profile,note,tags,excluded,source,arm,raw`. `arm` is the reading's
- * arm tag or the person's usual arm; `raw` is the monitor's 16-byte record in hex.
+ * columns the web app ignores: `profile,note,tags,excluded,source,arm,raw,medication`. `arm` is the reading's
+ * arm tag or the person's usual arm; `raw` is the monitor's 16-byte record in hex; `medication` is
+ * what the person was logged as taking that day.
  */
 object CsvCodec {
     private val FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-    const val HEADER = "user,datetime,dia,sys,bpm,mov,ihb,profile,note,tags,excluded,source,arm,raw"
+    const val HEADER = "user,datetime,dia,sys,bpm,mov,ihb,profile,note,tags,excluded,source,arm,raw,medication"
 
-    fun export(readings: List<ReadingEntity>, profiles: List<ProfileEntity>): String {
+    fun export(readings: List<ReadingEntity>, profiles: List<ProfileEntity>, medication: List<dev.bpsync.app.data.MedicationChange> = emptyList()): String {
         val byId = profiles.associateBy { it.id }
+        val meds = medication.groupBy { it.profileId }.mapValues { dev.bpsync.app.data.MedicationHistory(it.value) }
         val sb = StringBuilder(HEADER).append('\n')
         readings.sortedBy { it.measuredAt }.forEach { r ->
             sb.append(listOf(
@@ -25,6 +27,7 @@ object CsvCodec {
                 r.pulse.toString(), if (r.bodyMovement) "1" else "0", if (r.irregularHeartbeat) "1" else "0",
                 byId[r.profileId]?.name ?: "", r.note ?: "", r.tags ?: "", if (r.excluded) "1" else "0", r.source,
                 r.arm(byId[r.profileId]?.usualArm) ?: "", r.raw?.toHex() ?: "",
+                meds[r.profileId]?.on(r.measuredAt.toLocalDate())?.summary ?: "",
             ).joinToString(",") { escape(it) }).append('\n')
         }
         return sb.toString()

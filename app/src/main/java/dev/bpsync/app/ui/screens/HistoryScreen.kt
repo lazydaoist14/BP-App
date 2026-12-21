@@ -130,6 +130,8 @@ data class HistoryUi(
     val latest: ReadingEntity? = null,
     /** The active person's usual arm, shown on readings without an arm tag. */
     val usualArm: String? = null,
+    val profileName: String? = null,
+    val medication: List<dev.bpsync.app.data.MedicationChange> = emptyList(),
 )
 
 @HiltViewModel
@@ -141,7 +143,7 @@ class HistoryViewModel @Inject constructor(
 ) : ViewModel() {
     private val filter = MutableStateFlow(HistoryFilter.ALL)
 
-    val ui: StateFlow<HistoryUi> = combine(active.readings, active.active, filter, settingsRepo.settings) { rs, p, f, s ->
+    val ui: StateFlow<HistoryUi> = combine(active.readings, active.active, filter, settingsRepo.settings, active.medication) { rs, p, f, s, meds ->
         val filtered = rs.filter {
             when (f) {
                 HistoryFilter.ALL -> true
@@ -151,10 +153,19 @@ class HistoryViewModel @Inject constructor(
                 HistoryFilter.NOTES -> !it.note.isNullOrBlank() || !it.tags.isNullOrBlank()
             }
         }
-        HistoryUi(filtered.groupBy { it.measuredAt.toLocalDate() }.toList(), f, s, p?.id, filtered.size, rs.firstOrNull(), p?.usualArm)
+        HistoryUi(filtered.groupBy { it.measuredAt.toLocalDate() }.toList(), f, s, p?.id, filtered.size, rs.firstOrNull(), p?.usualArm, p?.name, meds)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUi())
 
     fun setFilter(f: HistoryFilter) { filter.value = f }
+
+    fun logMedication(meds: List<dev.bpsync.app.data.Medicine>, from: LocalDate) = viewModelScope.launch {
+        val id = ui.value.activeProfileId ?: return@launch
+        val replacing = ui.value.medication.any { it.startedOn == from }
+        repo.logMedication(dev.bpsync.app.data.MedicationChange(profileId = id, startedOn = from, medicines = dev.bpsync.app.data.MedicationChange.encode(meds)))
+        toaster.success(if (replacing || ui.value.medication.isEmpty()) "Medication saved" else "Medication change saved")
+    }
+
+    fun deleteMedication(id: Long) = viewModelScope.launch { repo.deleteMedication(id); toaster.show("Entry deleted") }
     fun save(r: ReadingEntity) = viewModelScope.launch { repo.update(r); toaster.success("Saved") }
 
     fun delete(r: ReadingEntity) = viewModelScope.launch {
@@ -206,7 +217,10 @@ val SUGGESTED_TAGS = listOf("after coffee", "after exercise", "stressed", "relax
 @Composable
 fun HistoryScreen(contentPadding: PaddingValues, vm: HistoryViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    HistoryContent(ui, contentPadding, vm::setFilter, vm::save, vm::delete, vm::toggleExcluded, vm::addManual)
+    HistoryContent(
+        ui, contentPadding, vm::setFilter, vm::save, vm::delete, vm::toggleExcluded, vm::addManual,
+        onLogMedication = { m, d -> vm.logMedication(m, d) }, onDeleteMedication = { vm.deleteMedication(it) },
+    )
 }
 
 enum class HistoryMode(val label: String) { LIST("List"), MONTH("Month") }
@@ -221,8 +235,12 @@ fun HistoryContent(
     onToggleExcluded: (ReadingEntity) -> Unit,
     onAdd: (LocalDateTime, Int, Int, Int, String?) -> Unit,
     initialMode: HistoryMode = HistoryMode.LIST,
+    onLogMedication: (List<dev.bpsync.app.data.Medicine>, LocalDate) -> Unit = { _, _ -> },
+    onDeleteMedication: (Long) -> Unit = {},
 ) {
     var open by remember { mutableStateOf<ReadingEntity?>(null) }
+    var editMeds by remember { mutableStateOf(false) }
+    val meds = remember(ui.medication) { dev.bpsync.app.data.MedicationHistory(ui.medication) }
     var adding by remember { mutableStateOf(false) }
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
@@ -257,6 +275,8 @@ fun HistoryContent(
                         }
                         SlidingPills(HistoryMode.entries, mode, { mode = it }, { it.label })
                     }
+                    Spacer(Modifier.height(12.dp))
+                    MedicationCard(ui.profileName, meds, onClick = { editMeds = true })
                     Spacer(Modifier.height(14.dp))
                     androidx.compose.foundation.layout.Row(Modifier.horizontalScroll(rememberScrollState())) {
                         SlidingPills(HistoryFilter.entries, ui.filter, onFilter, { it.label })
@@ -294,12 +314,24 @@ fun HistoryContent(
                         else EmptyState("No readings match", "Try a different filter.")
                     }
                 }
+                // A line where the medication changed, below the readings of its first day. "was …" only
+                // when the shown readings go back to days the previous medication was taken.
+                val markers = ui.days.lastOrNull()?.first?.let { oldest -> meds.changesIn(oldest, LocalDate.now()) }.orEmpty()
+                    .sortedByDescending { it.first.startedOn }.toMutableList()
+                fun emitMarkers(until: (LocalDate) -> Boolean) {
+                    while (markers.isNotEmpty() && until(markers.first().first.startedOn)) {
+                        val (ch, was) = markers.removeAt(0)
+                        item(key = "med-${ch.id}") { MedicationMarker(ch, was, Modifier.animateItem()) }
+                    }
+                }
                 ui.days.forEach { (d, list) ->
+                    emitMarkers { it.isAfter(d) }
                     stickyHeader(key = "d-$d") { DayHeader(d, list, Modifier.background(MaterialTheme.colorScheme.background)) }
                     items(list, key = { it.id }) { r ->
                         Column(Modifier.animateItem()) { Row(r); Spacer(Modifier.height(8.dp)) }
                     }
                 }
+                emitMarkers { true }
             }
         }
 
@@ -322,6 +354,14 @@ fun HistoryContent(
         ReadingSheet(
             r, ui.settings, onDismiss = { open = null }, onSave = { onSave(it); open = null },
             onDelete = { onDelete(it); open = null },
+        )
+    }
+    if (editMeds) {
+        MedicationSheet(
+            ui.profileName, meds,
+            onSave = { m, d -> onLogMedication(m, d); editMeds = false },
+            onDelete = onDeleteMedication,
+            onDismiss = { editMeds = false },
         )
     }
     if (adding) {

@@ -11,6 +11,7 @@ import androidx.room.TypeConverters
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Converters {
@@ -19,6 +20,24 @@ class Converters {
     @TypeConverter fun toLocal(v: String?): LocalDateTime? = v?.let(LocalDateTime::parse)
     @TypeConverter fun fromInstant(v: Instant?): Long? = v?.toEpochMilli()
     @TypeConverter fun toInstant(v: Long?): Instant? = v?.let(Instant::ofEpochMilli)
+    @TypeConverter fun fromDate(v: LocalDate?): String? = v?.toString()
+    @TypeConverter fun toDate(v: String?): LocalDate? = v?.let(LocalDate::parse)
+}
+
+@Dao
+interface MedicationDao {
+    @Query("SELECT * FROM medication_changes WHERE profileId = :profileId ORDER BY startedOn")
+    fun observeFor(profileId: Long): Flow<List<MedicationChange>>
+
+    @Query("SELECT * FROM medication_changes ORDER BY profileId, startedOn")
+    suspend fun all(): List<MedicationChange>
+
+    /** A second change on the same day replaces the first (a correction). */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(change: MedicationChange): Long
+
+    @Query("DELETE FROM medication_changes WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM medication_changes") suspend fun deleteAll()
 }
 
 @Dao
@@ -79,14 +98,15 @@ interface ProfileDao {
 }
 
 @Database(
-    entities = [ReadingEntity::class, ProfileEntity::class],
-    version = 3,
+    entities = [ReadingEntity::class, ProfileEntity::class, MedicationChange::class],
+    version = 4,
     exportSchema = true,
-    // 2: profiles.usualArm. 3: readings.deleted
-    autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3)],
+    // 2: profiles.usualArm. 3: readings.deleted. 4: medication_changes
+    autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3), androidx.room.AutoMigration(from = 3, to = 4)],
 )
 @TypeConverters(Converters::class)
 abstract class BpDatabase : RoomDatabase() {
     abstract fun readings(): ReadingDao
     abstract fun profiles(): ProfileDao
+    abstract fun medications(): MedicationDao
 }

@@ -7,6 +7,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import dev.bpsync.app.data.MedicationChange
+import dev.bpsync.app.data.MedicationHistory
 import dev.bpsync.app.data.ProfileEntity
 import dev.bpsync.app.data.ReadingEntity
 import dev.bpsync.app.stats.BpStats
@@ -51,7 +53,12 @@ data class ReportOptions(
 /** Tags the reading sheet adds for symbols seen on the monitor's screen, e.g. "monitor showed AFib". */
 private const val MONITOR_SYMBOL_PREFIX = "monitor showed "
 
-class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, private val o: ReportOptions) {
+class PdfReport(
+    private val profile: ProfileEntity,
+    all: List<ReadingEntity>,
+    private val o: ReportOptions,
+    private val medication: MedicationHistory = MedicationHistory(emptyList()),
+) {
     private val readings = BpStats.between(all, o.from, o.to).let { if (o.includeExcluded) it else it.filter { r -> !r.excluded } }
     private val s: Summary = BpStats.summary(readings, o.guideline, o.morningStart, o.morningEnd, o.eveningStart, o.eveningEnd)
 
@@ -86,14 +93,51 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         data object Overview : PageSpec
         data class Weekly(val rows: List<dev.bpsync.app.stats.WeekRow>, val first: Boolean) : PageSpec
         /** [withHeader]: the report's first page, so it carries the patient and period header. */
-        data class Table(val rows: List<ReadingEntity>, val first: Boolean, val withHeader: Boolean) : PageSpec
+        data class Table(val rows: List<TableRow>, val first: Boolean, val withHeader: Boolean) : PageSpec
+    }
+
+    /** A line of the readings table: a reading, or a note that the medication changed there. */
+    private sealed interface TableRow {
+        data class Reading(val r: ReadingEntity) : TableRow
+        data class MedChange(val change: MedicationChange, val was: MedicationChange?) : TableRow
+    }
+
+    /** Newest first, with a medication line where each change in the period starts. */
+    private val tableRows: List<TableRow> by lazy {
+        val pending = medication.changesIn(o.from, o.to).sortedByDescending { it.first.startedOn }.toMutableList()
+        buildList {
+            readings.sortedByDescending { it.measuredAt }.forEach { r ->
+                // Readings before a change's first day go below its line.
+                while (pending.isNotEmpty() && r.measuredAt.toLocalDate().isBefore(pending.first().first.startedOn)) {
+                    val (ch, was) = pending.removeAt(0); add(TableRow.MedChange(ch, was))
+                }
+                add(TableRow.Reading(r))
+            }
+            pending.forEach { (ch, was) -> add(TableRow.MedChange(ch, was)) }
+        }
+    }
+
+    /** What the person was taking at the end of the period; shown under their name. */
+    private val currentMeds: MedicationChange? = medication.on(o.to)
+
+    /** Header lines under the name: current medication, and the previous one if it changed in the period. */
+    private val medLines: List<Pair<String, String>> by lazy {
+        val cur = currentMeds ?: return@lazy emptyList()
+        buildList {
+            add("Medication" to "${cur.summary} · since ${cur.startedOn.format(MedicationHistory.DAY)}")
+            val was = medication.before(cur)
+            // Only when the period includes days the previous medication was taken.
+            if (was != null && cur.startedOn.isAfter(o.from)) {
+                add("Before" to "${was.summary} · ${was.startedOn.format(MedicationHistory.DAY)} – ${cur.startedOn.minusDays(1).format(MedicationHistory.DAY)}")
+            }
+        }
     }
 
     private val rowH = 15f
     private val tableCapacity = ((H - 2 * M - 60f) / rowH).toInt()
 
     /** Height the patient/period header takes on a readings page. */
-    private val headerHeight = 6 * rowH
+    private val headerHeight by lazy { 6 * rowH + medLines.size * 13f }
 
     private val usualArm = profile.usualArm
 
@@ -114,6 +158,12 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
     internal var summaryTiles: List<String> = emptyList()
         private set
 
+    /** Start dates of the medication lines in the readings table, top to bottom. */
+    internal val medicationLines: List<LocalDate> get() = tableRows.filterIsInstance<TableRow.MedChange>().map { it.change.startedOn }
+
+    /** The medication text under the patient's name. */
+    internal val medicationHeader: List<String> get() = medLines.map { it.second }
+
     /** The readings-table headers, in order. */
     internal val columnNames: List<String> get() = columns.map { it.first }
 
@@ -126,7 +176,7 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         val tableFirst = o.layout.readingsFirst || !o.layout.summary
         val table = buildList<PageSpec> {
             if (!o.layout.readings || readings.isEmpty()) return@buildList
-            var rest = readings.sortedByDescending { it.measuredAt }
+            var rest = tableRows
             var first = true
             while (rest.isNotEmpty()) {
                 val header = first && tableFirst
@@ -199,7 +249,19 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         }
     }
 
-    private fun tablePage(c: Canvas, chunk: List<ReadingEntity>, first: Boolean, withHeader: Boolean) {
+    /** A tinted line: "Medication from 21 Dec 2026: B 10 mg, C 25 mg · was A 5 mg". */
+    private fun medChangeRow(c: Canvas, row: TableRow.MedChange, y: Float) {
+        fill.color = (accent and 0x00FFFFFF) or 0x1A000000
+        c.drawRoundRect(RectF(M - 4f, y - 10.5f, W - M + 4f, y + 3.5f), 4f, 4f, fill)
+        val head = "Medication from ${row.change.startedOn.format(MedicationHistory.DAY)}: "
+        val hp = paint(ink, 8.5f, bold = true)
+        c.drawText(head, M, y, hp)
+        val rest = row.change.summary + (row.was?.let { " · was ${it.summary}" } ?: "")
+        val rx = M + hp.measureText(head)
+        c.drawText(ellipsize(rest, W - M - rx, paint(ink, 8.5f)), rx, y, paint(ink, 8.5f))
+    }
+
+    private fun tablePage(c: Canvas, chunk: List<TableRow>, first: Boolean, withHeader: Boolean) {
         var y = if (withHeader) header(c) + 28f else M + 10f
         val title = when {
             !first -> "All readings (continued)"
@@ -217,7 +279,14 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         c.drawLine(M, y, W - M, y, stroke.apply { color = line; strokeWidth = 0.6f; pathEffect = null })
         y += 12f
         var lastDate: LocalDate? = null
-        chunk.forEach { r ->
+        chunk.forEach { row ->
+            if (row is TableRow.MedChange) {
+                medChangeRow(c, row, y)
+                lastDate = null  // the next reading shows its date again
+                y += rowH
+                return@forEach
+            }
+            val r = (row as TableRow.Reading).r
             val d = r.measuredAt.toLocalDate()
             if (d != lastDate) {
                 if (lastDate != null) c.drawLine(M, y - 10.5f, W - M, y - 10.5f, stroke.apply { color = line; strokeWidth = 0.4f })
@@ -289,7 +358,16 @@ class PdfReport(private val profile: ProfileEntity, all: List<ReadingEntity>, pr
         c.drawText("PERIOD", right, M + 36f, paint(mute, 7.5f, bold = true, align = Paint.Align.RIGHT).apply { letterSpacing = 0.08f })
         c.drawText("${o.from.format(dateFmt)} – ${o.to.format(dateFmt)}", right, M + 54f, paint(size = 11f, bold = true, align = Paint.Align.RIGHT))
         c.drawText("$days days · generated ${LocalDate.now().format(dateFmt)}", right, M + 66f, paint(mute, 8.5f, align = Paint.Align.RIGHT))
-        return M + 72f
+        // Medication, logged in the app, under the name.
+        var y = M + 72f
+        medLines.forEach { (label, text) ->
+            y += 13f
+            val lp = paint(mute, 7.5f, bold = true).apply { letterSpacing = 0.08f }
+            c.drawText(label.uppercase(), M + 16f, y, lp)
+            val tx = M + 16f + 62f
+            c.drawText(ellipsize(text, W - M - tx, paint(size = 9f)), tx, y, paint(size = 9f, bold = label == "Medication"))
+        }
+        return y
     }
 
     private fun tile(c: Canvas, x: Float, y: Float, w: Float, h: Float, label: String, value: String, sub: String, color: Int = ink) {

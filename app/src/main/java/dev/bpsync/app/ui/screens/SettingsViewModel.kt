@@ -155,7 +155,7 @@ class SettingsViewModel @Inject constructor(
         val pairing = if (!password.isNullOrEmpty() && includeKey && s.deviceAddress != null) {
             vault.pairingKey()?.let { k -> BackupPairing(s.deviceAddress, s.deviceName, k.joinToString("") { "%02x".format(it) }) }
         } else null
-        val b = BackupCodec.toBackup(repo.allProfiles(), repo.everyReading(), s, pairing)
+        val b = BackupCodec.toBackup(repo.allProfiles(), repo.everyReading(), s, pairing, repo.allMedication())
         BackupCodec.encode(b, password)
     }
 
@@ -173,7 +173,8 @@ class SettingsViewModel @Inject constructor(
     override fun restore(p: PendingRestore, replace: Boolean, restorePairing: Boolean) = viewModelScope.launch {
         val profiles = BackupCodec.profilesOf(p.backup)
         val readings = BackupCodec.readingsOf(p.backup)
-        val added = if (replace) repo.replaceAll(profiles, readings) else repo.merge(profiles, readings)
+        val meds = BackupCodec.medicationsOf(p.backup)
+        val added = if (replace) repo.replaceAll(profiles, readings, meds) else repo.merge(profiles, readings, meds)
         if (replace) p.backup.settings?.let { bs ->
             settingsRepo.update { cur ->
                 bs.copy(onboarded = true, deviceAddress = cur.deviceAddress, deviceName = cur.deviceName, lastSyncAt = cur.lastSyncAt, activeProfileId = 0)
@@ -187,7 +188,7 @@ class SettingsViewModel @Inject constructor(
 
     // ---- CSV ----
 
-    override suspend fun csvAll(): ByteArray = CsvCodec.export(repo.allReadings(), repo.allProfiles()).toByteArray()
+    override suspend fun csvAll(): ByteArray = CsvCodec.export(repo.allReadings(), repo.allProfiles(), repo.allMedication()).toByteArray()
 
     override fun importCsv(bytes: ByteArray) = viewModelScope.launch {
         runCatching {

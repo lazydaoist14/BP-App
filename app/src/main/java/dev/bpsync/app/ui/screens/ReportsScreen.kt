@@ -176,7 +176,7 @@ class ReportsViewModel @Inject constructor(
                         guideline = s.guideline,
                     )
                     val out = ByteArrayOutputStream()
-                    PdfReport(p, repo.listFor(p.id), opts).write(out)
+                    PdfReport(p, repo.listFor(p.id), opts, repo.medicationHistory(p.id)).write(out)
                     val pages = out.size().let { "%.0f KB".format(it / 1024.0) }
                     ReportState.Ready(PdfReport.suggestedName(p, opts), out.toByteArray(), pages)
                 }
@@ -188,7 +188,7 @@ class ReportsViewModel @Inject constructor(
     suspend fun csv(): Pair<String, ByteArray> {
         val u = ui.value
         val name = "bp-readings-${u.profile?.name?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-") ?: "all"}-${u.range.first}-to-${u.range.second}.csv"
-        return name to CsvCodec.export(u.inRange, u.profiles).toByteArray()
+        return name to CsvCodec.export(u.inRange, u.profiles, repo.allMedication()).toByteArray()
     }
 }
 
@@ -293,11 +293,11 @@ fun ReportsContent(
                 if (ui.settings.guideline == dev.bpsync.app.stats.Guideline.NONE) "Daily chart with highs and lows" else "Daily chart with ${ui.settings.guideline.label} reference lines",
                 if (ui.form.includeFlags) "Time-of-day pattern, irregular-heartbeat and movement counts" else "Time-of-day pattern",
             )
-            val table = "Every reading, one line each: date, time, SYS/DIA, pulse, arm (when known), " +
+            val table = "Every reading, one line each: date, time, SYS/DIA, pulse, arm (when known), medication changes, " +
                 (if (ui.form.includeFlags) "flags and notes" else "notes")
             val l = ui.form.layout
             (when {
-                !l.summary -> listOf("Patient and period on the first page", table)
+                !l.summary -> listOf("Patient, current medication and period on the first page", table)
                 !l.readings -> summary
                 l.readingsFirst -> listOf(table) + summary
                 else -> summary + table

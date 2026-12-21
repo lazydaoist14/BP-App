@@ -167,6 +167,54 @@ class DataFlowTest {
         assertEquals(all.size, repo.allReadings().size)
     }
 
+    /** Owner's request: log medication once, change it, and see the change in the Log, PDF, CSV and backup. */
+    @Test fun medicationChangeShowsInReportCsvAndBackup() = runBlocking {
+        syncAndWait(syncManager())
+        val p = repo.allProfiles().first { it.userSlot == 1 }
+        val today = java.time.LocalDate.now()
+        val changed = today.minusDays(5)
+        val a = dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "morning")
+        val b = dev.bpsync.app.data.Medicine("Telmisartan", "40 mg")
+        val c = dev.bpsync.app.data.Medicine("Chlorthalidone", "12.5 mg", "night")
+        fun change(d: java.time.LocalDate, vararg m: dev.bpsync.app.data.Medicine) =
+            dev.bpsync.app.data.MedicationChange(profileId = p.id, startedOn = d, medicines = dev.bpsync.app.data.MedicationChange.encode(m.toList()))
+        repo.logMedication(change(today.minusDays(40), a))
+        repo.logMedication(change(changed, b, c))
+        // Logging again on the same day corrects that entry instead of adding one.
+        repo.logMedication(change(changed, b, c.copy(dose = "25 mg")))
+        val history = repo.medicationHistory(p.id)
+        assertEquals(2, history.changes.size)
+        assertEquals("25 mg", history.on(today)!!.list[1].dose)
+
+        val rows = repo.listFor(p.id)
+        fun pdf(from: java.time.LocalDate) = dev.bpsync.app.export.PdfReport(p, rows,
+            dev.bpsync.app.export.ReportOptions(from = from, to = today, layout = dev.bpsync.app.export.ReportLayout.READINGS_ONLY), history)
+        val month = pdf(today.minusDays(29))
+        assertEquals(2, month.medicationHeader.size)
+        assertTrue(month.medicationHeader[0], month.medicationHeader[0].startsWith("Telmisartan 40 mg, Chlorthalidone 25 mg (night)"))
+        assertTrue(month.medicationHeader[1], month.medicationHeader[1].startsWith("Amlodipine 5 mg (morning)"))
+        assertEquals(listOf(changed), month.medicationLines)
+        // A period that starts on the change day never mentions the old medication.
+        assertEquals(1, pdf(changed).medicationHeader.size)
+        val bmp = android.graphics.Bitmap.createBitmap(month.pageWidth, month.pageHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        repeat(month.pageCount) { month.drawPage(android.graphics.Canvas(bmp), it) }
+
+        val csv = CsvCodec.export(rows, repo.allProfiles(), repo.allMedication()).trim().lines()
+        val newest = csv.last()
+        assertTrue(newest, newest.endsWith(",\"Telmisartan 40 mg, Chlorthalidone 25 mg (night)\""))
+
+        val restored = BackupCodec.decode(BackupCodec.encode(BackupCodec.toBackup(repo.allProfiles(), repo.everyReading(), null, null, repo.allMedication()), null), null)
+        val db2 = Room.inMemoryDatabaseBuilder(context, BpDatabase::class.java).allowMainThreadQueries().build()
+        val repo2 = ReadingRepository(db2)
+        repo2.replaceAll(BackupCodec.profilesOf(restored), BackupCodec.readingsOf(restored), BackupCodec.medicationsOf(restored))
+        val p2 = repo2.allProfiles().first { it.name == p.name }
+        assertEquals(history.changes.map { it.startedOn to it.medicines }, repo2.medicationHistory(p2.id).changes.map { it.startedOn to it.medicines })
+        // Merging the same backup again adds no duplicates.
+        repo2.merge(BackupCodec.profilesOf(restored), BackupCodec.readingsOf(restored), BackupCodec.medicationsOf(restored))
+        assertEquals(2, repo2.allMedication().size)
+        db2.close()
+    }
+
     /** Asked by the owner: a deleted reading must not come back while the monitor still has it. */
     @Test fun deletedReadingStaysDeletedAfterResyncAndBackupAndCanBeRestored() = runBlocking {
         val m = syncManager()

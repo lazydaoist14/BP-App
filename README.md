@@ -40,6 +40,11 @@ from busy shared IPs, so cache `~/.m2` in CI.
   stay deleted: the app keeps them hidden so syncs skip them, and Settings → Deleted readings
   puts them back.
   Hand entry uses number wheels pre-set to your last reading.
+- **Medication:** the card under the person's name in History holds what they take (name, dose,
+  when). To record a change, edit the list and pick the day it changed; the old list stays in the
+  history. The Log and the PDF show a "Medication from …" line where it changed ("was …" only when
+  the dates shown include the old medication), the PDF lists it under the patient's name, and the
+  CSV has a `medication` column.
 - **Insights:** averages, morning vs evening, band distribution, time of day, variability.
 - **Reports:** A4 PDF for a doctor, one line per reading (SYS/DIA together, Arm column when known, Flags switch for the IHB/movement counts and the Flags column): summary then readings, readings then summary, readings only
   or summary only. A coloured "Left arm"/"Right arm" pill sits under each reading (the

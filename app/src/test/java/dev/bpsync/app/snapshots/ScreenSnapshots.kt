@@ -141,6 +141,14 @@ class ScreenSnapshots {
         }.sortedByDescending { it.measuredAt }
     }
 
+    /** Mom's example: one medicine, changed to two six days ago. */
+    private val medication = listOf(
+        dev.bpsync.app.data.MedicationChange(1, 1, now.toLocalDate().minusDays(60), dev.bpsync.app.data.MedicationChange.encode(listOf(dev.bpsync.app.data.Medicine("Amlodipine", "5 mg", "morning")))),
+        dev.bpsync.app.data.MedicationChange(2, 1, now.toLocalDate().minusDays(6), dev.bpsync.app.data.MedicationChange.encode(listOf(
+            dev.bpsync.app.data.Medicine("Telmisartan", "40 mg", "morning"), dev.bpsync.app.data.Medicine("Chlorthalidone", "12.5 mg", "night"),
+        ))),
+    )
+
     private val settings = Settings(onboarded = true, deviceAddress = "AA:BB:CC:DD:EE:FF", deviceName = "BLESmart_0001", lastSyncAt = System.currentTimeMillis() - 2 * 3600_000)
 
     private fun homeUi() = HomeUi(
@@ -233,6 +241,25 @@ class ScreenSnapshots {
         }
     }
 
+    /** The Log scrolled to where the medication changed. */
+    @Test fun history_medication_change() = paparazzi.snapshot {
+        Themed {
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).requiredHeight(3000.dp).offset(y = (-900).dp)) {
+                    HistoryContent(
+                        HistoryUi(readings.groupBy { it.measuredAt.toLocalDate() }.toList(), HistoryFilter.ALL, settings, 1, readings.size,
+                            usualArm = "left", profileName = "Dad", medication = medication),
+                        PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+    }
+
+    @Test fun medication_editor() = paparazzi.snapshot {
+        Themed { dev.bpsync.app.ui.screens.MedicationEditor("Dad", dev.bpsync.app.data.MedicationHistory(medication), { _, _ -> }, {}) }
+    }
+
     @Test fun deleted_readings() = paparazzi.snapshot {
         Themed { dev.bpsync.app.ui.screens.DeletedReadingsDialog(SettingsUi(settings, profiles, readings.size, readings.take(3)), {}, {}) }
     }
@@ -270,7 +297,7 @@ class ScreenSnapshots {
             HistoryContent(
                 HistoryUi(
                     readings.mapIndexed { i, r -> if (i == 1) r.copy(tags = "right arm,after coffee") else r }.groupBy { it.measuredAt.toLocalDate() }.toList(),
-                    HistoryFilter.ALL, settings, 1, readings.size, usualArm = "left",
+                    HistoryFilter.ALL, settings, 1, readings.size, usualArm = "left", profileName = "Dad", medication = medication,
                 ),
                 PaddingValues(), {}, {}, {}, {}, { _, _, _, _, _ -> },
             )
@@ -327,7 +354,7 @@ class ScreenSnapshots {
         profile: ProfileEntity = profiles[0],
         rows: List<ReadingEntity> = readings,
     ) {
-        val report = PdfReport(profile, rows, options)
+        val report = PdfReport(profile, rows, options, dev.bpsync.app.data.MedicationHistory(medication))
         if (index >= report.pageCount) return
         val scale = 2
         val bmp = Bitmap.createBitmap(report.pageWidth * scale, report.pageHeight * scale, Bitmap.Config.ARGB_8888)

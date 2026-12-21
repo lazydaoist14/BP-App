@@ -39,6 +39,12 @@ class ActiveProfile @Inject constructor(private val repo: ReadingRepository, pri
         if (id == null) flowOf(emptyList()) else repo.readingsFor(id)
     }
 
+    /** The active person's medication history, oldest first. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val medication: Flow<List<dev.bpsync.app.data.MedicationChange>> = active.map { it?.id }.distinctUntilChanged().flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.medicationFor(id)
+    }
+
     suspend fun select(id: Long) = settings.update { it.copy(activeProfileId = id) }
 }
 

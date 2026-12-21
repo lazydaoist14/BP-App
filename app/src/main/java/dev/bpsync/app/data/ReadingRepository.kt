@@ -15,6 +15,13 @@ data class SaveOutcome(val added: Int, val addedPerSlot: Map<Int, Int>, val newe
 class ReadingRepository @Inject constructor(private val db: BpDatabase) {
     private val readings = db.readings()
     private val profiles = db.profiles()
+    private val meds = db.medications()
+
+    fun medicationFor(profileId: Long): Flow<List<MedicationChange>> = meds.observeFor(profileId)
+    suspend fun allMedication() = meds.all()
+    suspend fun medicationHistory(profileId: Long) = MedicationHistory(meds.all().filter { it.profileId == profileId })
+    suspend fun logMedication(c: MedicationChange) = meds.upsert(c)
+    suspend fun deleteMedication(id: Long) = meds.delete(id)
 
     val profilesFlow: Flow<List<ProfileEntity>> = profiles.observeAll()
     val countFlow: Flow<Int> = readings.observeCount()
@@ -99,16 +106,18 @@ class ReadingRepository @Inject constructor(private val db: BpDatabase) {
     suspend fun insertImported(rows: List<ReadingEntity>): Int = readings.insertAll(rows).count { it != -1L }
 
     /** Replaces everything with a backup's contents. Profile ids are remapped. */
-    suspend fun replaceAll(newProfiles: List<ProfileEntity>, newReadings: List<ReadingEntity>): Int = db.withTransaction {
+    suspend fun replaceAll(newProfiles: List<ProfileEntity>, newReadings: List<ReadingEntity>, newMeds: List<MedicationChange> = emptyList()): Int = db.withTransaction {
         readings.deleteAll()
+        meds.deleteAll()
         profiles.deleteAll()
         val map = newProfiles.associate { it.id to profiles.insert(it.copy(id = 0)) }
         val fallback = map.values.firstOrNull() ?: profiles.insert(ProfileEntity(name = "User 1", color = PROFILE_COLORS[0], userSlot = 1))
+        newMeds.forEach { m -> map[m.profileId]?.let { meds.upsert(m.copy(id = 0, profileId = it)) } }
         readings.insertAll(newReadings.map { it.copy(id = 0, profileId = map[it.profileId] ?: fallback) }).count { it != -1L }
     }
 
     /** Merges a backup: profiles matched by name, readings de-duplicated. */
-    suspend fun merge(newProfiles: List<ProfileEntity>, newReadings: List<ReadingEntity>): Int = db.withTransaction {
+    suspend fun merge(newProfiles: List<ProfileEntity>, newReadings: List<ReadingEntity>, newMeds: List<MedicationChange> = emptyList()): Int = db.withTransaction {
         val existing = profiles.all().toMutableList()
         val map = newProfiles.associate { p ->
             val match = existing.firstOrNull { it.name.equals(p.name, ignoreCase = true) }
@@ -118,6 +127,9 @@ class ReadingRepository @Inject constructor(private val db: BpDatabase) {
             })
         }
         val fallback = existing.firstOrNull()?.id ?: profiles.insert(ProfileEntity(name = "User 1", color = PROFILE_COLORS[0], userSlot = 1))
+        // A day this phone already has a change for keeps this phone's entry.
+        val known = meds.all().map { it.profileId to it.startedOn }.toHashSet()
+        newMeds.forEach { m -> map[m.profileId]?.let { pid -> if ((pid to m.startedOn) !in known) meds.upsert(m.copy(id = 0, profileId = pid)) } }
         readings.insertAll(newReadings.map { it.copy(id = 0, profileId = map[it.profileId] ?: fallback) }).count { it != -1L }
     }
 
