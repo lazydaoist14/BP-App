@@ -211,13 +211,8 @@ private fun WorkingContent(s: SyncState.Working, on: Color) {
             RollingNumber((p * 100).toInt(), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = on)
             Text("%", color = on.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
         }
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(on.copy(alpha = 0.15f))) {
-            Box(
-                Modifier.fillMaxWidth(p.coerceIn(0.02f, 1f)).height(6.dp).clip(RoundedCornerShape(50))
-                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF2FD4E3), Color(0xFF8E7CF0)))),
-            )
-        }
+        Spacer(Modifier.height(4.dp))
+        HeartbeatProgress(p, Modifier.fillMaxWidth().height(40.dp))
     }
 }
 

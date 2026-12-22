@@ -106,6 +106,18 @@ class InteractionTest {
         assertEquals(1, closed)
     }
 
+    /** The heartbeat line is the sync's progress bar, so screen readers must get the real value. */
+    @Test fun heartbeatLineReportsSyncProgress() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            BpTheme(ThemeMode.LIGHT) {
+                dev.bpsync.app.ui.components.SyncIsland(dev.bpsync.app.sync.SyncState.Working("Reading User 1", 0.42f), "", {}, {})
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNode(androidx.compose.ui.test.hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo(0.42f, 0f..1f)), useUnmergedTree = true).assertExists()
+    }
+
     /** Changing medication: remove the old medicine, add two, save as a change dated today. */
     @Test fun medicationEditorSavesAChange() {
         val today = java.time.LocalDate.of(2026, 12, 21)
