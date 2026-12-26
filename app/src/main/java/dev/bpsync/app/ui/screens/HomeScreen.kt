@@ -294,7 +294,7 @@ private fun HeroCard(r: ReadingEntity, profile: ProfileEntity?, s: Settings, mod
                 Text("/", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp))
                 TickerNumber(r.diastolic, style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(bottom = 4.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("mmHg", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.padding(bottom = 14.dp))
+                Text("mmHg", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.padding(bottom = 14.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BeatingHeart(r.pulse, c.sys)

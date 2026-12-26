@@ -226,10 +226,10 @@ fun SettingRow(
         ) { Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Bp.colors.muted)
         }
-        trailing?.invoke(this)
+        if (trailing != null) { Spacer(Modifier.width(10.dp)); trailing() }
     }
 }
 

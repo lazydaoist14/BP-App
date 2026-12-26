@@ -1,5 +1,7 @@
 package dev.bpsync.app.ui.screens
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -168,9 +170,17 @@ fun MedicationEditor(
                         Icon(Icons.Rounded.Close, "Remove medicine", tint = c.muted)
                     }
                 }
-                Row(Modifier.padding(end = 8.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(m.dose, { rows[i] = m.copy(dose = it) }, label = { Text("Dose") }, placeholder = { Text("5 mg") }, singleLine = true, modifier = Modifier.weight(1f))
-                    DosingSlots(m.timing) { rows[i] = m.copy(timing = it) }
+                val dose: @Composable (Modifier) -> Unit = { mod ->
+                    OutlinedTextField(m.dose, { rows[i] = m.copy(dose = it) }, label = { Text("Dose") }, placeholder = { Text("5 mg") }, singleLine = true, modifier = mod)
+                }
+                val slots: @Composable () -> Unit = { DosingSlots(m.timing) { rows[i] = m.copy(timing = it) } }
+                BoxWithConstraints(Modifier.padding(end = 8.dp, top = 4.dp)) {
+                    // Beside the three slots (174 dp) the dose needs room for "12.5 mg" at the phone's text size.
+                    if (maxWidth - 182.dp >= 100.dp * LocalDensity.current.fontScale) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { dose(Modifier.weight(1f)); slots() }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { dose(Modifier.fillMaxWidth()); slots() }
+                    }
                 }
             }
         }

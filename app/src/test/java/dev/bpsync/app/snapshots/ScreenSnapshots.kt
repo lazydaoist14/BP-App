@@ -170,6 +170,19 @@ class ScreenSnapshots {
         }
     }
 
+    /** The welcome page in landscape: the words and buttons fit without the picture. */
+    @Test fun onboarding_landscape() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false, screenWidth = 1560, screenHeight = 720, density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE))
+        paparazzi.snapshot { Themed { OnboardingContent({}, {}, initialPage = 2) } }
+    }
+
+    /** Smallest supported width with large text: names wrap, the dose keeps its own row. */
+    @Test fun small_phone_large_text() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(softButtons = false, screenWidth = 640, screenHeight = 1400, density = com.android.resources.Density.XHIGH, fontScale = 1.3f))
+        paparazzi.snapshot("settings") { Themed { SettingsContent(SettingsUi(settings.copy(autoSync = true), profiles, readings.size), NoSettings, {}, {}) } }
+        paparazzi.snapshot("medication") { Themed { dev.bpsync.app.ui.screens.MedicationEditor("Dad", dev.bpsync.app.data.MedicationHistory(medication), { _, _ -> }, {}) } }
+    }
+
     @Test fun home_light() = paparazzi.snapshot {
         Themed { HomeContent(homeUi(), SyncState.Idle, PaddingValues(), {}, {}, {}, {}, {}, {}, {}) }
     }

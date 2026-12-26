@@ -65,6 +65,15 @@ class MainActivity : ComponentActivity() {
             val unseen by vm.unseen.collectAsStateWithLifecycle()
             val settings = s ?: return@setContent
             BpTheme(settings.themeMode, settings.dynamicColor) {
+                // The clock, status icons and navigation bar follow the app's theme, not the phone's.
+                val dark = dev.bpsync.app.ui.theme.Bp.colors.isDark
+                androidx.compose.runtime.LaunchedEffect(dark) {
+                    val clear = android.graphics.Color.TRANSPARENT
+                    enableEdgeToEdge(
+                        statusBarStyle = androidx.activity.SystemBarStyle.auto(clear, clear) { dark },
+                        navigationBarStyle = androidx.activity.SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0xCC141414.toInt()) { dark },
+                    )
+                }
                 androidx.compose.runtime.CompositionLocalProvider(dev.bpsync.app.ui.components.LocalToaster provides toaster) {
                     AppNav(onboarded = settings.onboarded, unseen = unseen, onHistorySeen = vm::historySeen, toaster = toaster)
                 }

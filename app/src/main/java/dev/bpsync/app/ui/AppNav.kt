@@ -1,5 +1,11 @@
 package dev.bpsync.app.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -21,6 +27,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -78,7 +86,7 @@ import dev.bpsync.app.ui.screens.SettingsScreen
 import dev.bpsync.app.ui.theme.Bp
 import kotlin.math.roundToInt
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+internal enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Rounded.Home),
     HISTORY("history", "History", Icons.Rounded.FormatListBulleted),
     INSIGHTS("insights", "Insights", Icons.Rounded.Insights),
@@ -140,11 +148,14 @@ fun AppNav(onboarded: Boolean, unseen: Int, onHistorySeen: () -> Unit, toaster: 
         nav.navigateToTab(t.route)
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val barSpace = PaddingValues(bottom = 96.dp)
+    // Sideways, the phone's navigation bar or camera cutout sits at the edge: keep clear of both.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        val barSpace = tabBarSpace()
         NavHost(
             nav,
             startDestination = start,
+            // On tablets and in landscape, a readable column instead of cards stretched edge to edge.
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize(),
             enterTransition = { enter() }, exitTransition = { exit() },
             popEnterTransition = { if (initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes) enter() else popEnter() },
             popExitTransition = { if (initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes) exit() else popExit() },
@@ -190,12 +201,20 @@ fun AppNav(onboarded: Boolean, unseen: Int, onHistorySeen: () -> Unit, toaster: 
 }
 
 /**
+ * Space the floating tab bar takes at the bottom of a tab, the phone's own navigation bar included:
+ * three-button navigation is much taller than gestures, and the tab bar sits above it.
+ */
+@Composable
+internal fun tabBarSpace(): PaddingValues =
+    PaddingValues(bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+
+/**
  * Floating glass tab bar. The active pill slides between tabs (transitions.dev tabs sliding,
  * 250 ms smooth-out) and the label expands inside it; icons pop on press (beUI 0.92).
  * The History badge springs in when a sync brings new readings.
  */
 @Composable
-private fun TabBar(current: Tab, unseen: Int, onSelect: (Tab) -> Unit) {
+internal fun TabBar(current: Tab, unseen: Int, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val c = Bp.colors
     val bounds = remember { mutableStateMapOf<Tab, Pair<Float, Float>>() }
     val target = bounds[current]
@@ -203,9 +222,14 @@ private fun TabBar(current: Tab, unseen: Int, onSelect: (Tab) -> Unit) {
     val w by animateFloatAsState(target?.second ?: 0f, Motion.smooth(Motion.FAST), label = "tabW")
     val density = LocalDensity.current
     val shape = RoundedCornerShape(32.dp)
+    // All four tabs must fit: tighten the padding when space is short, then drop the label.
+    val width = LocalConfiguration.current.screenWidthDp
+    val label = 64 * density.fontScale
+    val tight = width < 286 + label
+    val showLabel = width >= 238 + label
 
     Box(
-        Modifier
+        modifier
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .shadow(24.dp, shape, ambientColor = c.island.copy(alpha = 0.3f), spotColor = c.island.copy(alpha = 0.3f))
@@ -236,7 +260,7 @@ private fun TabBar(current: Tab, unseen: Int, onSelect: (Tab) -> Unit) {
                         .height(52.dp)
                         .clip(RoundedCornerShape(26.dp))
                         .clickable(interaction, null) { onSelect(t) }
-                        .padding(horizontal = if (active) 18.dp else 16.dp),
+                        .padding(horizontal = if (tight) (if (active) 12.dp else 10.dp) else if (active) 18.dp else 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
@@ -252,11 +276,11 @@ private fun TabBar(current: Tab, unseen: Int, onSelect: (Tab) -> Unit) {
                         }
                     }
                     AnimatedVisibility(
-                        active,
+                        active && showLabel,
                         enter = fadeIn(tween(Motion.FAST, 60, Motion.SmoothOut)) + androidx.compose.animation.expandHorizontally(tween(Motion.FAST, easing = Motion.SmoothOut)),
                         exit = fadeOut(tween(Motion.MICRO)) + androidx.compose.animation.shrinkHorizontally(tween(Motion.FAST, easing = Motion.SmoothOut)),
                     ) {
-                        Text(t.label, style = MaterialTheme.typography.labelLarge, color = tint, modifier = Modifier.padding(start = 8.dp))
+                        Text(t.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge, color = tint, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }

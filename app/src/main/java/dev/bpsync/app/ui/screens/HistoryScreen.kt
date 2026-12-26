@@ -501,6 +501,7 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ReadingRow(r: ReadingEntity, arm: String?, s: Settings, modifier: Modifier, onClick: () -> Unit) {
     val c = Bp.colors
@@ -519,10 +520,10 @@ private fun ReadingRow(r: ReadingEntity, arm: String?, s: Settings, modifier: Mo
             }
             if (band != null) { Dot(Color(band.color), 10.dp); Spacer(Modifier.width(10.dp)) }
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${r.systolic}/${r.diastolic}", style = MaterialTheme.typography.headlineSmall, color = if (r.excluded) c.muted else MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(6.dp))
-                    Text("${r.pulse} bpm", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(bottom = 3.dp))
+                // The pulse drops below the values when a narrow screen or large text leaves no room beside them.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${r.systolic}/${r.diastolic}", style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, color = if (r.excluded) c.muted else MaterialTheme.colorScheme.onSurface)
+                    Text("${r.pulse} bpm", style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, color = c.muted, modifier = Modifier.align(Alignment.Bottom).padding(bottom = 3.dp))
                 }
                 if (arm != null) ArmPill(arm, Modifier.padding(top = 4.dp))
             }
@@ -701,7 +702,7 @@ fun AddReadingForm(
     val band = settings.guideline.bands.getOrNull(settings.guideline.classify(sys, dia))
 
     run {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("Add a reading", style = MaterialTheme.typography.headlineSmall)
             Text("From another device or a clinic visit.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
             Spacer(Modifier.height(16.dp))

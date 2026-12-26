@@ -8,10 +8,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performTextInput
@@ -54,7 +56,7 @@ import java.time.LocalDateTime
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
 class InteractionTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val now = LocalDateTime.now().withSecond(0).withNano(0)
     private val dad = ProfileEntity(1, "Dad", 0, 1)
@@ -104,6 +106,49 @@ class InteractionTest {
         rule.onNodeWithText("Save").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(setOf("left arm"), tags)
         assertEquals(1, closed)
+    }
+
+    /** Reported on a phone with three-button navigation: the floating tab bar covered the + button. */
+    @Test fun addButtonStaysClearOfTheTabBarWithThreeButtonNavigation() {
+        lateinit var view: android.view.View
+        // Edge to edge like the real app; otherwise the window absorbs the navigation bar itself.
+        rule.runOnUiThread { androidx.core.view.WindowCompat.setDecorFitsSystemWindows(rule.activity.window, false) }
+        rule.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            BpTheme(ThemeMode.LIGHT) {
+                Box {
+                    HistoryContent(ui, dev.bpsync.app.ui.tabBarSpace(), {}, {}, {}, {}, { _, _, _, _, _ -> })
+                    dev.bpsync.app.ui.TabBar(dev.bpsync.app.ui.Tab.HISTORY, 0, {}, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).testTag("bar"))
+                }
+            }
+        }
+        fun barTop() = rule.onNodeWithTag("bar").fetchSemanticsNode().boundsInRoot.top
+        val before = barTop()
+        rule.runOnUiThread {
+            val nav = (48 * view.resources.displayMetrics.density).toInt()
+            val insets = androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, nav)).build()
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view.rootView, insets)
+        }
+        rule.waitForIdle()
+        assertTrue("the navigation bar must push the tab bar up", barTop() < before)
+        // The tab bar's own 12 dp margin is inside its bounds.
+        val add = rule.onNodeWithContentDescription("Add reading").fetchSemanticsNode().boundsInRoot
+        assertTrue("+ ends at ${add.bottom}, tab bar starts at ${barTop()}", add.bottom <= barTop())
+    }
+
+    /** Small phone, large text: every tab must still be on screen. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun allTabsFitOnASmallPhoneWithLargeText() {
+        rule.setContent {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.3f)) {
+                BpTheme(ThemeMode.LIGHT) { dev.bpsync.app.ui.TabBar(dev.bpsync.app.ui.Tab.INSIGHTS, 0, {}) }
+            }
+        }
+        listOf("Home", "History", "Insights", "Reports").forEach { t ->
+            val b = rule.onNodeWithContentDescription(t, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals("$t icon isn't squeezed", 22f * 2, b.boundsInRoot.width, 1f)
+        }
     }
 
     /** The heartbeat line is the sync's progress bar, so screen readers must get the real value. */

@@ -1,5 +1,7 @@
 package dev.bpsync.app.ui.screens
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.imePadding
@@ -198,6 +200,8 @@ fun PairingContent(
         else { step = PairStep.SCAN; vm.startScan(showAll) }
     }
     DisposableEffect(Unit) { onDispose { vm.stopScan(); vm.reset() } }
+    // Landscape phones: smaller pictures, so the steps and buttons stay in view.
+    val short = LocalConfiguration.current.screenHeightDp < 480
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +227,7 @@ fun PairingContent(
         ) { s ->
             when (s) {
                 PairStep.INTRO -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1.3f).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = if (short) 170.dp else 380.dp).fillMaxWidth().aspectRatio(1.3f).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         MonitorIllustration(MonitorMode.HOLD_FOR_PAIRING, Modifier.fillMaxSize(0.85f))
                     }
                     TextReveal("Hold the Bluetooth button until -P- blinks", style = MaterialTheme.typography.headlineSmall)
@@ -253,8 +257,8 @@ fun PairingContent(
                 }
 
                 PairStep.SCAN -> Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-                    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        RadarRings(Modifier.size(200.dp), MaterialTheme.colorScheme.secondary)
+                    Box(Modifier.fillMaxWidth().height(if (short) 90.dp else 200.dp), contentAlignment = Alignment.Center) {
+                        RadarRings(Modifier.size(if (short) 90.dp else 200.dp), MaterialTheme.colorScheme.secondary)
                         Icon(Icons.Rounded.Bluetooth, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
                     }
                     ShimmerText(
@@ -308,7 +312,7 @@ fun PairingContent(
                             Spacer(Modifier.height(8.dp))
                             Text("That was the only time you need to pair. From now on, measure and tap Sync. Turn on Sync automatically in Settings and even that happens by itself.", style = MaterialTheme.typography.bodyMedium, color = c.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(16.dp))
-                            BpCard(Modifier.fillMaxWidth().aspectRatio(2.0f)) {
+                            BpCard(Modifier.widthIn(max = if (short) 260.dp else 480.dp).fillMaxWidth().aspectRatio(2.0f)) {
                                 MonitorIllustration(MonitorMode.SHORT_PRESS, Modifier.fillMaxSize())
                             }
                             Spacer(Modifier.height(16.dp))

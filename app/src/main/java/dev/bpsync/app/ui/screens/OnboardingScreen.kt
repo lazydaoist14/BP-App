@@ -1,5 +1,9 @@
 package dev.bpsync.app.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -102,17 +106,20 @@ fun OnboardingContent(onPair: () -> Unit, onDemo: () -> Unit, initialPage: Int =
                         alpha = 1f - offset.coerceIn(0f, 1f) * 0.6f
                         val s = 1f - offset.coerceIn(0f, 1f) * 0.06f
                         scaleX = s; scaleY = s
-                    },
+                    }.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1.2f), contentAlignment = Alignment.Center) {
-                        when (i) {
-                            0 -> PulseArt(Modifier.fillMaxSize(0.9f))
-                            1 -> LockArt(Modifier.fillMaxSize(0.7f))
-                            else -> BarsArt(Modifier.fillMaxSize(0.8f))
+                    // Landscape phones have room for the words or the picture, not both.
+                    if (LocalConfiguration.current.screenHeightDp >= 480) {
+                        Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1.2f), contentAlignment = Alignment.Center) {
+                            when (i) {
+                                0 -> PulseArt(Modifier.fillMaxSize(0.9f))
+                                1 -> LockArt(Modifier.fillMaxSize(0.7f))
+                                else -> BarsArt(Modifier.fillMaxSize(0.8f))
+                            }
                         }
+                        Spacer(Modifier.height(24.dp))
                     }
-                    Spacer(Modifier.height(24.dp))
                     if (pager.currentPage == i) {
                         Text(pages[i].eyebrow.uppercase(), style = MaterialTheme.typography.labelSmall, color = c.muted)
                         Spacer(Modifier.height(8.dp))
